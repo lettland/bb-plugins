@@ -73,9 +73,9 @@ Attached subthreads skip their own automatic reviews. A subthread that becomes
 top-level follows its own saved choice or the project setting. Provider hooks
 follow their own configuration.
 
-The checkbox takes effect immediately in BB's review gates. Codex and ACP
-sessions started before this feature can retain their original plan-first
-instructions. A fresh provider session uses the current guidance.
+The checkbox takes effect immediately in BB's review gates. A running provider
+session can retain its startup instructions and tools. Start a fresh provider
+session to pick up the current guidance after turning review on or off.
 
 ## Plan review
 
@@ -160,8 +160,8 @@ other MCP tool core also classifies as tool `AskUserQuestion`, distinguished onl
 of answer, so it is left alone.
 
 The gate only sees a plan that is presented for approval, and an agent outside plan mode
-would otherwise go straight from its own design to edits. So while auto-review is enabled
-globally it adds a thread instruction: before substantial work (a new module, a
+would otherwise go straight from its own design to edits. When auto-review is enabled
+for a thread, it adds a thread instruction. Before substantial work (a new module, a
 multi-file change, a design the user has not seen) the agent presents a plan, even when the
 thread is not in plan mode. On Claude Code (and its `claude-code-<slug>` profile providers) — the only providers
 whose plan approvals reach the gate — the agent is told to enter plan mode (EnterPlanMode) and present it
@@ -180,11 +180,11 @@ reviewed by it, on a plan the user has already approved. Small fixes, work under
 already approved in the thread (by the user, or automatically by auto-review), and
 auto-review's own turns are exempt either way. Child threads and
 threads a plugin spawned (side chats, automations) never get either instruction or the
-tool: neither gate reviews their plans, and nobody may be there to approve one. The
-instruction (and, where it applies, the tool) follows the global switch only, so a project
-or thread with auto-review off still gets it. `PresentPlan` opens the configured approval form immediately and marks the plan as unreviewed. With the form off, it tells the agent to wait for explicit approval in chat. A disabled native gate just lets the
-plan through unreviewed. A running session keeps the instructions and tools it started
-with, so the change applies from the next session start.
+tool: neither gate reviews their plans, and nobody may be there to approve one.
+A session started with auto-review off gets ordinary approval guidance. On providers
+that use `PresentPlan`, the tool still opens the configured approval form immediately
+and marks the plan as unreviewed. With the form off, the agent asks for approval in chat.
+A disabled native gate lets the plan through unreviewed.
 
 Every plan is reviewed, commit plans included: there is no marker, flag or environment
 variable that waves a plan through. `disable` turns plan review off along with code

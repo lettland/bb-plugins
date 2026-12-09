@@ -91,6 +91,7 @@ function createCliHost(options: CliHostOptions = {}) {
       reviewMode: "auto" as const,
       planApprovalForm: false,
     },
+    projectReviewOverrides: new Map<string, boolean>(),
     threadOptOuts: new Set<string>(),
   };
   registerAutoReviewCli(ctx);

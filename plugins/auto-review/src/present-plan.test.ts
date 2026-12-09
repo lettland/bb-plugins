@@ -9,7 +9,7 @@ import {
   type CreateFakePluginHostOptions,
 } from "@get-bb/plugin-sdk/testing";
 import { reviewSize } from "./change-size.js";
-import { writeProjectConfig } from "./config.js";
+import { setProjectReview, writeProjectConfig, type ProjectConfig } from "./config.js";
 import { createReviewContext } from "./context.js";
 import { registerPlanTools } from "./present-plan.js";
 import {
@@ -22,6 +22,7 @@ import {
 import { PLAN_APPROVAL_TIMEOUT_MS, PLAN_CHANGED_TITLE } from "./plan-approval-form.js";
 import { PLAN_APPROVAL_PAYLOAD_BUDGET_BYTES, planSha256Of } from "./plan-approval-payload.js";
 import {
+  PLAN_FIRST_INSTRUCTIONS,
   PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN,
   PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN_FORM,
   PRESENT_PLAN_APPROVED_MESSAGE,
@@ -199,6 +200,7 @@ const LIVE_FORM: Json = { id: "pint-live", status: "pending", origin: planFormOr
 async function withFormHost(
   options: {
     form: boolean;
+    projectConfig?: ProjectConfig;
     reviewMode?: "self" | "devkit";
     /** The plan the form is armed for; default `PLAN`, a path that exists nowhere (a plan on a remote host). */
     planPath?: string;
@@ -309,6 +311,9 @@ async function withFormHost(
     ...(options.dataDir === undefined ? {} : { dataDir: options.dataDir }),
   });
   try {
+    if (options.projectConfig !== undefined) {
+      await writeProjectConfig(host.bb, CTX.projectId, options.projectConfig);
+    }
     const review = await createReviewContext(host.bb);
     review.globals.reviewMode = options.reviewMode ?? "self";
     review.globals.planApprovalForm = options.form;
@@ -1194,6 +1199,7 @@ describe("agentConfiguration's plan instructions", () => {
     host.harness.resolveAgentConfiguration(
       makePluginAgentConfigurationContext({
         pluginMetadata: pluginMetadata as never,
+        project: { id: CTX.projectId },
         thread: { id: threadId, parentThreadId: null },
         origin: { kind: null, pluginId: null },
         provider: { id: providerId },
@@ -1201,6 +1207,46 @@ describe("agentConfiguration's plan instructions", () => {
     );
   const cancelled = presentPlanApprovalCancelledMessage("user");
   const storedMode = (metadata: Json) => vi.waitFor(() => expect(metadata.presentPlanFormMode).toBeDefined());
+
+  // Regression from thr_qxvyvcges9: a project with review off received the plan-first prompt.
+  it("keeps ordinary approval but omits plan-first guidance for a stored project opt-out", async () => {
+    await withFormHost({ form: true, projectConfig: { enabled: false } }, async ({ host, call, requestInput }) => {
+      const codex = await resolve(host, "codex");
+      expect(codex.instructions).not.toContain("Before substantial");
+      expect(codex.instructions).toContain("call PresentPlan");
+      expect(new Set(codex.tools.map((tool) => tool.name))).toEqual(new Set(["PresentPlan", "ReportReview"]));
+      requestInput.mockResolvedValueOnce({ outcome: "cancelled", reason: "user" });
+      expect(await call()).toBe(cancelled);
+
+      const claude = await resolve(host, "claude-code-glm");
+      expect(claude.instructions).not.toContain("Before substantial");
+      expect(claude.instructions).toContain("provider's normal approval");
+      expect(claude.tools.map((tool) => tool.name)).toEqual(["ReportReview"]);
+    });
+  });
+
+  it("resolves project opt-in, thread skip and restored defaults for new sessions", async () => {
+    await withFormHost({ form: false, projectConfig: { autoApprovePlans: true } }, async ({ host, review }) => {
+      review.globals.enabled = false;
+      expect((await resolve(host, "codex")).instructions).not.toContain("Before substantial");
+      await setProjectReview(host.bb, CTX.projectId, "on", "rpc");
+      expect((await resolve(host, "codex")).instructions).toContain(PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN);
+      expect((await resolve(host, "claude-code")).instructions).toContain(PLAN_FIRST_INSTRUCTIONS);
+
+      review.threadOptOuts.add("thr_skipped");
+      const skipped = await resolve(host, "codex", {}, "thr_skipped");
+      expect(skipped.instructions).not.toContain("Before substantial");
+      expect(skipped.instructions).toContain("ask the user in chat");
+      expect(skipped.tools.map((tool) => tool.name)).toEqual(["ReportReview"]);
+
+      await setProjectReview(host.bb, CTX.projectId, "default", "rpc");
+      expect((await resolve(host, "codex")).instructions).not.toContain("Before substantial");
+      await writeProjectConfig(host.bb, CTX.projectId, { enabled: true });
+      expect((await resolve(host, "codex")).instructions).toContain(PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN);
+      await writeProjectConfig(host.bb, CTX.projectId, { enabled: false });
+      expect((await resolve(host, "codex")).instructions).not.toContain("Before substantial");
+    });
+  });
 
   it("follows the setting for non-native providers, and leaves the old instructions alone with it off", async () => {
     await withFormHost({ form: true }, async ({ host, review }) => {

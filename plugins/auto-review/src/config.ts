@@ -172,8 +172,11 @@ export function effectiveConfig(
   };
 }
 
+const PROJECT_PREFIX = "project:";
+const projectReviewOverrides = new WeakMap<BbPluginApi, Map<string, boolean>>();
+
 function projectKey(projectId: string): string {
-  return `project:${projectId}`;
+  return `${PROJECT_PREFIX}${projectId}`;
 }
 
 function lastFireKey(projectId: string, threadId: string): string {
@@ -187,6 +190,19 @@ export async function readProjectConfig(
   const raw = await bb.storage.kv.get<unknown>(projectKey(projectId));
   const parsed = projectConfigSchema.safeParse(raw ?? {});
   return parsed.success ? parsed.data : {};
+}
+
+/** Load the project overrides before the synchronous agent configuration callback is registered. */
+export async function loadProjectReviewOverrides(bb: BbPluginApi): Promise<ReadonlyMap<string, boolean>> {
+  const keys = await bb.storage.kv.list(PROJECT_PREFIX);
+  const overrides = new Map<string, boolean>();
+  for (const key of keys) {
+    const projectId = key.slice(PROJECT_PREFIX.length);
+    const { enabled } = await readProjectConfig(bb, projectId);
+    if (enabled !== undefined) overrides.set(projectId, enabled);
+  }
+  projectReviewOverrides.set(bb, overrides);
+  return overrides;
 }
 
 const passthroughProjectConfigSchema = projectConfigSchema.passthrough();
@@ -228,6 +244,14 @@ function malformedConfigError(projectId: string): Error {
 
 const withProjectLock = createKeyedLock();
 
+/** Refresh the prompt's view after persistence, while the caller still holds the project lock. */
+async function saveProjectConfig(bb: BbPluginApi, projectId: string, config: ProjectConfig): Promise<void> {
+  await bb.storage.kv.set(projectKey(projectId), config);
+  const overrides = projectReviewOverrides.get(bb);
+  if (config.enabled === undefined) overrides?.delete(projectId);
+  else overrides?.set(projectId, config.enabled);
+}
+
 /** The read-merge-write itself; callers hold the project's lock. */
 async function mergeProjectConfig(
   bb: BbPluginApi,
@@ -241,7 +265,7 @@ async function mergeProjectConfig(
     bb.log.warn(`replacing malformed stored auto-review config for project ${projectId}`);
   }
   const next: ProjectConfig = { ...(stored.kind === "ok" ? stored.config : {}), ...patch };
-  await bb.storage.kv.set(projectKey(projectId), next);
+  await saveProjectConfig(bb, projectId, next);
   return next;
 }
 
@@ -305,7 +329,7 @@ export function setProjectReview(
     if (review === "default") delete next.enabled;
     else next.enabled = review === "on";
     if (review !== "default" || stored.kind === "ok") {
-      await bb.storage.kv.set(projectKey(projectId), next);
+      await saveProjectConfig(bb, projectId, next);
     }
     if (before !== review) {
       bb.log.info(`auto-review for project ${projectId}: ${before} -> ${review} (via ${source})`);

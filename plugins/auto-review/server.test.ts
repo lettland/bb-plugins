@@ -5217,12 +5217,15 @@ describe("auto-review plugin", () => {
     }
 
     await host.harness.setSettings({ enabled: false });
-    // With the global switch off no plan-first tool or instruction is offered,
-    // but a project can still enable review, so ReportReview stays.
-    for (const providerId of ["acp-claude-work", "claude-code", "claude-code-work"]) {
+    // Inheriting the global off setting gives each provider ordinary approval guidance.
+    for (const [providerId, approval] of [
+      ["acp-claude-work", "ask the user in chat"],
+      ["claude-code", "use the provider's normal approval"],
+      ["claude-code-work", "use the provider's normal approval"],
+    ] as const) {
       const disabled = await resolve(null, null, providerId);
       expect(disabled.tools.map((tool) => tool.name)).toEqual(["ReportReview"]);
-      expect(disabled.instructions).toBeNull();
+      expect(disabled.instructions).toBe(`If you need ordinary plan approval, ${approval}.`);
     }
     const disabledChild = await resolve("parent-1", null);
     expect(disabledChild.tools).toEqual([]);

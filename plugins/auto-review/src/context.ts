@@ -3,6 +3,7 @@ import {
   defineAutoReviewSettings,
   effectiveConfig,
   globalDefaultsFrom,
+  loadProjectReviewOverrides,
   readProjectConfig,
   writeLastFire,
   type FireReason,
@@ -27,6 +28,7 @@ export interface ReviewContext {
   bb: BbPluginApi;
   settings: ReturnType<typeof defineAutoReviewSettings>;
   globals: GlobalDefaults;
+  projectReviewOverrides: ReadonlyMap<string, boolean>;
   // Private KV keys, separate from thread metadata that the agent can write.
   threadOptOuts: Set<string>;
 }
@@ -37,6 +39,7 @@ export async function createReviewContext(bb: BbPluginApi): Promise<ReviewContex
     bb,
     settings,
     globals: globalDefaultsFrom(await settings.get()),
+    projectReviewOverrides: await loadProjectReviewOverrides(bb),
     threadOptOuts: new Set(
       (await bb.storage.kv.list(THREAD_OPT_OUT_PREFIX)).map((key) => key.slice(THREAD_OPT_OUT_PREFIX.length)),
     ),

@@ -18,6 +18,7 @@ import {
   stagePlanPending,
   writeReleasedPlan,
 } from "./baseline-store.js";
+import { effectiveConfig } from "./config.js";
 import { buildPlanApprovalPayload, planSha256Of } from "./plan-approval-payload.js";
 import { readPlanFileForForm } from "./plan-file.js";
 import { readThreadConfig, recordFire, type EffectiveConfig, type ReviewContext } from "./context.js";
@@ -408,11 +409,10 @@ async function presentPlan(
 // Only threads the plan gate can serve get a plan-first tool and
 // instruction: a child or plugin-spawned thread would stop for an approval
 // nobody reviews or may be watching. The same top-level threads get
-// `ReportReview`, with or without the global switch (see below). The
-// callback is synchronous, so it has the global setting and the cached thread
-// opt-outs. Project overrides are checked when a plan is presented. An opted-out
-// session keeps the tools and conditional guidance because some providers reuse
-// their initial instructions after the checkbox is cleared.
+// `ReportReview`, including when auto-review is off. The synchronous callback
+// uses the in-memory project overrides and thread opt-outs. Providers can keep
+// their startup prompt after a settings change, so enabled sessions also check
+// the live status before applying the plan-first instructions.
 //
 // The claude-code family (`claude-code` and its `claude-code-<slug>` profile
 // providers, which share one bridge) is the only set of providers whose plan
@@ -440,20 +440,23 @@ function agentConfiguration(
   if (!topLevel) {
     return { tools: [], skills: ["auto-review"] };
   }
-  // ReportReview ignores the global switch: a project can enable review
-  // while the global one is off, and the tool does nothing outside a review.
-  if (!review.globals.enabled) {
-    return { tools: [REPORT_REVIEW_TOOL_NAME], skills: ["auto-review"] };
+  const { enabled } = effectiveConfig(
+    review.globals,
+    { enabled: review.projectReviewOverrides.get(context.project.id) },
+    review.threadOptOuts.has(context.thread.id),
+  );
+  if (!isNativePlanGateProvider(context.provider.id)) {
+    return presentPlanConfiguration(review, context, enabled);
   }
-  if (!isNativePlanGateProvider(context.provider.id)) return presentPlanConfiguration(review, context);
   return {
     tools: [REPORT_REVIEW_TOOL_NAME],
     skills: ["auto-review"],
-    instructions: conditionalPlanInstructions(PLAN_FIRST_INSTRUCTIONS, "use the provider's normal approval"),
+    instructions: conditionalPlanInstructions(enabled, PLAN_FIRST_INSTRUCTIONS, "use the provider's normal approval"),
   };
 }
 
-function conditionalPlanInstructions(instructions: string, ordinaryApproval: string): string {
+function conditionalPlanInstructions(enabled: boolean, instructions: string, ordinaryApproval: string): string {
+  if (!enabled) return `If you need ordinary plan approval, ${ordinaryApproval}.`;
   return [
     "Before substantial work, check this thread with `bb auto-review status --json`. Follow the plan-first instructions below only when `enabled` is true.",
     `If you need ordinary plan approval while review is off, ${ordinaryApproval}.`,
@@ -471,7 +474,11 @@ function conditionalPlanInstructions(instructions: string, ordinaryApproval: str
  * because the callback is synchronous; a failed one is logged, and the next configure
  * stores the setting as it is then (off the thread-start mode only after a toggle).
  */
-function presentPlanConfiguration(review: ReviewContext, context: PluginAgentConfigurationContext): PluginAgentConfiguration {
+function presentPlanConfiguration(
+  review: ReviewContext,
+  context: PluginAgentConfigurationContext,
+  enabled: boolean,
+): PluginAgentConfiguration {
   const { bb } = review;
   const stored = context.pluginMetadata.presentPlanFormMode;
   const form = typeof stored === "boolean" ? stored : review.globals.planApprovalForm;
@@ -481,11 +488,11 @@ function presentPlanConfiguration(review: ReviewContext, context: PluginAgentCon
     });
   }
   return {
-    tools: [PRESENT_PLAN_TOOL_NAME, REPORT_REVIEW_TOOL_NAME],
+    tools: enabled || form ? [PRESENT_PLAN_TOOL_NAME, REPORT_REVIEW_TOOL_NAME] : [REPORT_REVIEW_TOOL_NAME],
     skills: ["auto-review"],
     instructions: form
-      ? conditionalPlanInstructions(PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN_FORM, "call PresentPlan")
-      : conditionalPlanInstructions(PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN, "ask the user in chat"),
+      ? conditionalPlanInstructions(enabled, PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN_FORM, "call PresentPlan")
+      : conditionalPlanInstructions(enabled, PLAN_FIRST_INSTRUCTIONS_PRESENT_PLAN, "ask the user in chat"),
   };
 }
 
