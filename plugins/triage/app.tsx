@@ -419,17 +419,19 @@ export default definePluginApp((app) => {
     group: experimental_THREAD_ACTION_GROUPS.organize,
     useData: () => ({
       rpc: useRpc<typeof rpcContract>(),
-      reminderThreadIds: experimental_useRpcQuery({ contract: reminderContract, method: "reminderThreadIds", input: null }).data,
+      reminderQuery: experimental_useRpcQuery({ contract: reminderContract, method: "reminderThreadIds", input: null }),
     }),
     item: ({ thread, data }) => {
-      if (thread.archivedAt !== null || !data.reminderThreadIds) return null;
-      const reminder = data.reminderThreadIds.includes(thread.id);
+      const { data: reminderThreadIds, error, isFetching, refetch } = data.reminderQuery;
+      if (thread.archivedAt !== null || !reminderThreadIds || error || isFetching) return null;
+      const reminder = reminderThreadIds.includes(thread.id);
       return {
         label: reminder ? "Remove Reminder" : "Mark as Reminder",
         icon: "Bell",
         async run() {
           try {
             await data.rpc.call(reminder ? "removeThreadReminder" : "markThreadReminder", { threadId: thread.id });
+            await refetch();
             toast.success(reminder ? "Removed Reminder" : "Marked as Reminder");
           } catch (error) {
             toast.error(error instanceof Error ? error.message : reminder ? "Could not remove the reminder" : "Could not mark the thread as a reminder");

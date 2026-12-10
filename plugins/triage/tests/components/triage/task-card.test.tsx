@@ -96,10 +96,13 @@ test("starts and ends drags with a move payload", () => {
 });
 
 // settle tests.
-test("the Reminder checkmark removes the reminder", () => {
+test("the Reminder card has a distinct removal button", () => {
   const remove = vi.fn();
   const props = renderCard({ number: 4, stageId: "stage-reminder", threadId: "thr-1" }, { onRemoveReminder: remove });
-  fireEvent.click(screen.getByRole("button", { name: "Remove Reminder from Triage #4" }));
+  const button = screen.getByRole("button", { name: "Remove Reminder from Triage #4" });
+  expect(button.getAttribute("title")).toBe("Remove Reminder");
+  expect(button.querySelector('[data-icon="CircleX"]')).not.toBeNull();
+  fireEvent.click(button);
   expect(remove).toHaveBeenCalledOnce();
   expect(props.onSetSettled).not.toHaveBeenCalled();
 });

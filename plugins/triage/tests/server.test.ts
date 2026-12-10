@@ -1070,7 +1070,7 @@ test("Reminder accepts only linked unarchived threads through create, move and e
 });
 
 test("marking a settled thread moves its existing card without reopening or hiding it", async () => {
-  const { harness, rpc, thread } = await setup();
+  const { bb, harness, rpc, thread } = await setup();
   try {
     const input = { threadId: thread.id };
     const card = await rpc("importThread", input);
@@ -1083,13 +1083,45 @@ test("marking a settled thread moves its existing card without reopening or hidi
     expect(await rpc("markThreadReminder", input)).toEqual(marked);
     expect(await rpc("reminderThreadIds")).toContain(thread.id);
     await rpc("removeThreadReminder", input);
+    expect(bb.storage.database().prepare("SELECT stage_id FROM triage_tasks WHERE id = ?").get(card.id)).toEqual({ stage_id: "stage-completed" });
     const removed = (await rpc("snapshot")).tasks.find((task: { id: string }) => task.id === card.id);
     expect(removed).toMatchObject({ threadId: thread.id, settledAt: settled.settledAt });
-    expect(removed.stageId).not.toBe("stage-reminder");
     expect(await rpc("reminderThreadIds")).not.toContain(thread.id);
     await rpc("removeThreadReminder", input);
     expect((await rpc("snapshot")).tasks.find((task: { id: string }) => task.id === card.id)).toEqual(removed);
     expect(harness.inspection.sdk.callsTo("threads.update")).toHaveLength(updates);
+  } finally { await harness.lifecycle.dispose(); }
+});
+
+test("removing a reminder with live pending input places the card in Human Review", async () => {
+  const { bb, harness, rpc, thread } = await setup();
+  try {
+    const input = { threadId: thread.id };
+    const card = await rpc("markThreadReminder", input);
+    harness.inspection.sdk.stub("threads.interactions.list", async () => [{ createdAt: 1, payload: { title: "Review change" } }]);
+    harness.inspection.sdk.stub("threads.listRunning", async () => []);
+    await rpc("removeThreadReminder", input);
+    expect(bb.storage.database().prepare("SELECT stage_id FROM triage_tasks WHERE id = ?").get(card.id)).toEqual({ stage_id: "stage-attention" });
+  } finally { await harness.lifecycle.dispose(); }
+});
+
+test.each([
+  ["failed", "Provider failed", "stage-progress"],
+  ["working", null, "stage-progress"],
+  ["starting", null, "stage-progress"],
+  ["idle", "Waiting for input", "stage-attention"],
+  ["idle", null, "stage-todo"],
+  ["stopped", null, "stage-todo"],
+])("removing a reminder in state %s preserves placement when the thread lookup fails", async (runState, reason, stageId) => {
+  const { bb, harness, rpc, thread } = await setup();
+  try {
+    const input = { threadId: thread.id };
+    const card = await rpc("markThreadReminder", input);
+    const db = bb.storage.database();
+    db.prepare("UPDATE triage_tasks SET run_state = ?, attention_reason = ? WHERE id = ?").run(runState, reason, card.id);
+    harness.inspection.sdk.stub("threads.get", async () => { throw new Error("Thread unavailable"); });
+    await rpc("removeThreadReminder", input);
+    expect(db.prepare("SELECT stage_id, run_state FROM triage_tasks WHERE id = ?").get(card.id)).toEqual({ stage_id: stageId, run_state: runState });
   } finally { await harness.lifecycle.dispose(); }
 });
 

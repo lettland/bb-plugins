@@ -1696,7 +1696,24 @@ export default async function plugin(bb: BbPluginApi) {
     async removeThreadReminder({ threadId }) {
       const task = getTaskByThread(threadId);
       if (task?.stage_id === REMINDER_STAGE_ID) {
-        await moveTask(task.number, getSystemStage("intake").id, "user");
+        // Keep the card in a workflow column even when the live thread lookup fails.
+        let role: NonNullable<StageRow["system_role"]>;
+        switch (task.run_state) {
+          case "completed":
+            role = "done";
+            break;
+          case "starting":
+          case "working":
+          case "failed":
+            role = "active";
+            break;
+          case "idle":
+            role = task.attention_reason === null ? "intake" : "attention";
+            break;
+          default:
+            role = "intake";
+        }
+        await moveTask(task.number, getSystemStage(role).id, "user");
         await reconcileNative(threadId);
       }
       return { ok: true as const };

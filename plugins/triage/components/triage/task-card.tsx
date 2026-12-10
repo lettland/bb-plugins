@@ -88,7 +88,7 @@ function TaskCard({
   const stamp = task.scheduledAt ?? task.updatedAt;
   const reminder = task.stageId === REMINDER_STAGE_ID;
   const action = reminder
-    ? { label: "Remove Reminder", buttonLabel: `Remove Reminder from Triage #${task.number}`, icon: "Check" as const, run: onRemoveReminder }
+    ? { label: "Remove Reminder", buttonLabel: `Remove Reminder from Triage #${task.number}`, icon: "CircleX" as const, run: onRemoveReminder }
     : task.settledAt
       ? { label: "Reopen", buttonLabel: `Reopen Triage #${task.number}`, icon: "ArchiveRestore" as const, run: () => onSetSettled(false) }
       : { label: "Mark settled", buttonLabel: `Mark Triage #${task.number} settled`, icon: "Check" as const, run: () => onSetSettled(true) };
@@ -120,6 +120,7 @@ function TaskCard({
           </button>
           <div className="triage-card-actions">
             <Button
+              asChild
               variant="ghost"
               size="icon"
               className="size-7"
@@ -129,7 +130,9 @@ function TaskCard({
                 action.run();
               }}
             >
-              <Icon name={action.icon} className="size-4" aria-hidden="true" />
+              <button type="button" title={action.label}>
+                <Icon name={action.icon} className="size-4" aria-hidden="true" />
+              </button>
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
