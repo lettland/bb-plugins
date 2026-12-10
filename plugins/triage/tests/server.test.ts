@@ -1081,6 +1081,14 @@ test("marking a settled thread moves its existing card without reopening or hidi
     expect(marked).toMatchObject({ id: card.id, stageId: "stage-reminder", settledAt: settled.settledAt });
     expect(settled.settledAt).toBeGreaterThan(0);
     expect(await rpc("markThreadReminder", input)).toEqual(marked);
+    expect(await rpc("reminderThreadIds")).toContain(thread.id);
+    await rpc("removeThreadReminder", input);
+    const removed = (await rpc("snapshot")).tasks.find((task: { id: string }) => task.id === card.id);
+    expect(removed).toMatchObject({ threadId: thread.id, settledAt: settled.settledAt });
+    expect(removed.stageId).not.toBe("stage-reminder");
+    expect(await rpc("reminderThreadIds")).not.toContain(thread.id);
+    await rpc("removeThreadReminder", input);
+    expect((await rpc("snapshot")).tasks.find((task: { id: string }) => task.id === card.id)).toEqual(removed);
     expect(harness.inspection.sdk.callsTo("threads.update")).toHaveLength(updates);
   } finally { await harness.lifecycle.dispose(); }
 });
@@ -1095,6 +1103,26 @@ test("concurrent marks create one card directly in Reminder for an untracked thr
     expect(harness.inspection.sdk.callsTo("threads.update")).toHaveLength(0);
     harness.inspection.sdk.stub("threads.list", async ({ archived }: { archived?: boolean }) => archived ? [] : [thread]);
     expect((await rpc("snapshot")).tasks).toEqual([expect.objectContaining({ id: first.id, stageId: "stage-reminder", sidebarVisible: true })]);
+  } finally { await harness.lifecycle.dispose(); }
+});
+
+test("membership is invalidated when cards move, are marked, removed, and deleted", async () => {
+  const { harness, rpc, thread } = await setup();
+  try {
+    const invalidations = harness.inspection.experimental_rpcInvalidations;
+    const input = { threadId: thread.id };
+    expect(await rpc("reminderThreadIds")).toEqual([]);
+    const before = invalidations.length;
+    const card = await rpc("markThreadReminder", input);
+    expect(await rpc("reminderThreadIds")).toContain(thread.id);
+    await rpc("moveTask", { number: card.number, stageId: "stage-todo" });
+    expect(await rpc("reminderThreadIds")).not.toContain(thread.id);
+    await rpc("markThreadReminder", input);
+    await rpc("removeThreadReminder", input);
+    await rpc("markThreadReminder", input);
+    await rpc("deleteTask", { number: card.number });
+    expect(invalidations.slice(before).filter((tags) => tags?.includes("triage-reminders"))).toHaveLength(6);
+    expect(await rpc("reminderThreadIds")).not.toContain(thread.id);
   } finally { await harness.lifecycle.dispose(); }
 });
 

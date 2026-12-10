@@ -225,6 +225,12 @@ describe("registration", () => {
 describe("thread Reminder menu", () => {
   const registration = app.threadActions.find((action) => action.id === "mark-reminder")!;
 
+  test("offers removal for a thread in Reminder", () => {
+    const thread = { id: "thr-done", archivedAt: null } as PluginThreadActionTarget;
+    const action = registration.item({ thread, data: { reminderThreadIds: [thread.id], rpc: {} }, sdk: {} as never, navigate: {} as never, experimental_panel: {} as never });
+    expect(action?.label).toBe("Remove Reminder");
+  });
+
   function ThreadMenu({ archivedAt }: { archivedAt: number | null }) {
     const thread: PluginThreadActionTarget = {
       id: "thr-done", projectId: "p2", parentThreadId: null, parentNotifications: "auto",
@@ -242,28 +248,48 @@ describe("thread Reminder menu", () => {
   test("marks the right-clicked thread as a Reminder", async () => {
     const markThreadReminder = vi.fn(() => task({ number: 4, title: "Settled card", stageId: "stage-reminder" }));
     const success = vi.spyOn(toast, "success");
-    renderSlot({ component: ThreadMenu }, { archivedAt: null }, { rpc: { markThreadReminder } });
+    renderSlot({ component: ThreadMenu }, { archivedAt: null }, { rpc: { markThreadReminder, reminderThreadIds: () => [] } });
     fireEvent.contextMenu(screen.getByText("Example thread"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as Reminder" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Mark as Reminder" }));
     await waitFor(() => expect(success).toHaveBeenCalledWith("Marked as Reminder"));
     expect(markThreadReminder).toHaveBeenCalledWith({ threadId: "thr-done" });
   });
 
-  test("offers no Reminder action for archived threads", () => {
-    renderSlot({ component: ThreadMenu }, { archivedAt: NOW });
+  test("offers no Reminder action for archived threads", async () => {
+    renderSlot({ component: ThreadMenu }, { archivedAt: NOW }, { rpc: { reminderThreadIds: () => ["thr-done"] } });
+    await act(async () => {});
     fireEvent.contextMenu(screen.getByText("Example thread"));
-    expect(screen.queryByRole("menuitem", { name: "Mark as Reminder" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /reminder/i })).toBeNull();
   });
 
-  test.each([new Error("Thread was archived"), "disconnected"])("shows a Reminder failure for %s", async (failure) => {
+  test.each([
+    { reminder: false, failure: new Error("Thread was archived"), message: "Thread was archived" },
+    { reminder: false, failure: "disconnected", message: "Could not mark the thread as a reminder" },
+    { reminder: true, failure: "disconnected", message: "Could not remove the reminder" },
+  ])("shows the Reminder failure $message", async ({ reminder, failure, message }) => {
     const error = vi.spyOn(toast, "error");
-    renderSlot({ component: () => <><CaptureRpcClient /><ThreadMenu archivedAt={null} /></> }, {});
-    rejectRaw(rawRpcClient!, "markThreadReminder", failure);
+    renderSlot({ component: () => <><CaptureRpcClient /><ThreadMenu archivedAt={null} /></> }, {}, {
+      rpc: { reminderThreadIds: () => reminder ? ["thr-done"] : [] },
+    });
+    rejectRaw(rawRpcClient!, reminder ? "removeThreadReminder" : "markThreadReminder", failure);
     fireEvent.contextMenu(screen.getByText("Example thread"));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Mark as Reminder" }));
-    await waitFor(() => expect(error).toHaveBeenCalledWith(
-      failure instanceof Error ? failure.message : "Could not mark the thread as a reminder",
-    ));
+    fireEvent.click(await screen.findByRole("menuitem", { name: reminder ? "Remove Reminder" : "Mark as Reminder" }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith(message));
+  });
+
+  test("updates the menu after membership invalidation and removes the reminder", async () => {
+    let members: string[] = [];
+    const removeThreadReminder = vi.fn(() => ({ ok: true }));
+    const view = renderSlot({ component: ThreadMenu }, { archivedAt: null }, { rpc: { reminderThreadIds: () => members, removeThreadReminder } });
+    await waitFor(() => expect(view.inspection.rpcCalls).toContainEqual({ method: "reminderThreadIds", input: null }));
+    await act(async () => {});
+    fireEvent.contextMenu(screen.getByText("Example thread"));
+    expect(await screen.findByRole("menuitem", { name: "Mark as Reminder" })).toBeTruthy();
+    members = ["thr-done"];
+    await view.experimental_invalidateRpc(["triage-reminders"]);
+    expect(await screen.findByRole("menuitem", { name: "Remove Reminder" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Remove Reminder" }));
+    await waitFor(() => expect(removeThreadReminder).toHaveBeenCalledWith({ threadId: "thr-done" }));
   });
 });
 
@@ -301,6 +327,16 @@ describe("board rendering", () => {
     expect(within(columnOf("Human Review")).getByText("Need a decision")).toBeTruthy();
   });
 
+});
+
+test("the Reminder card checkmark calls the removal RPC", async () => {
+  const snapshot = cloneSnapshot();
+  snapshot.stages.push({ id: "stage-reminder", name: "Reminder", position: 600, systemRole: null });
+  snapshot.tasks[0].stageId = "stage-reminder";
+  const view = renderBoard({ snapshot: () => snapshot, removeThreadReminder: () => ({ ok: true }) });
+  await screen.findByText("Live task");
+  fireEvent.click(screen.getByRole("button", { name: "Remove Reminder from Triage #1" }));
+  await waitFor(() => expect(view.inspection.rpcCalls).toContainEqual({ method: "removeThreadReminder", input: { threadId: "thr-live" } }));
 });
 
 describe("opening cards", () => {

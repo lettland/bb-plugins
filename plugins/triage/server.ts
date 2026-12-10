@@ -1,6 +1,7 @@
 import { defineRpcContract, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { REMINDER_STAGE_ID } from "./lib/triage-types";
+import { reminderContract, reminderTag } from "./lib/reminder-contract";
 
 const stageSchema = z.object({
   id: z.string(),
@@ -113,6 +114,7 @@ const agentOptionsSchema = z.object({
 });
 
 export const rpcContract = defineRpcContract({
+  ...reminderContract,
   snapshot: {
     input: z.null(),
     output: z.object({
@@ -131,6 +133,10 @@ export const rpcContract = defineRpcContract({
   markThreadReminder: {
     input: z.object({ threadId: z.string().min(1) }).strict(),
     output: taskSchema,
+  },
+  removeThreadReminder: {
+    input: z.object({ threadId: z.string().min(1) }).strict(),
+    output: z.object({ ok: z.literal(true) }),
   },
   setThreadSidebar: {
     input: z.object({ number: z.number().int().positive(), visible: z.boolean() }).strict(),
@@ -717,6 +723,7 @@ export default async function plugin(bb: BbPluginApi) {
     body: string;
     level: "info" | "success" | "attention";
   }) => {
+    bb.rpc.experimental_invalidate([reminderTag]);
     bb.realtime.publish("triage", {
       kind: "changed",
       at: Date.now(),
@@ -1632,6 +1639,7 @@ export default async function plugin(bb: BbPluginApi) {
     db.prepare("SELECT 1 FROM triage_mirror_tombstones WHERE thread_id = ?").get(thread.id) === undefined;
 
   bb.rpc.register(rpcContract, {
+    reminderThreadIds: () => (db.prepare("SELECT thread_id FROM triage_tasks WHERE stage_id = ? AND thread_id IS NOT NULL").all(REMINDER_STAGE_ID) as { thread_id: string }[]).map((row) => row.thread_id),
     snapshot: () => snapshot(),
     agentOptions: () => agentOptions(),
     async importThread({ threadId }) {
@@ -1684,6 +1692,14 @@ export default async function plugin(bb: BbPluginApi) {
       if (task.stage_id !== REMINDER_STAGE_ID) return moveTask(task.number, REMINDER_STAGE_ID, "user");
       publish();
       return toTask(task);
+    },
+    async removeThreadReminder({ threadId }) {
+      const task = getTaskByThread(threadId);
+      if (task?.stage_id === REMINDER_STAGE_ID) {
+        await moveTask(task.number, getSystemStage("intake").id, "user");
+        await reconcileNative(threadId);
+      }
+      return { ok: true as const };
     },
     async setThreadSidebar({ number, visible }) {
       const task = getTaskRow(number);

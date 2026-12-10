@@ -38,6 +38,7 @@ function renderCard(overrides: Partial<Task> = {}, propOverrides: Partial<TaskCa
     onRun: vi.fn(),
     onStop: vi.fn(),
     onSetSettled: vi.fn(),
+    onRemoveReminder: vi.fn(),
     onSetRead: vi.fn(),
     onDelete: vi.fn(),
     onDragStart: vi.fn(),
@@ -95,6 +96,22 @@ test("starts and ends drags with a move payload", () => {
 });
 
 // settle tests.
+test("the Reminder checkmark removes the reminder", () => {
+  const remove = vi.fn();
+  const props = renderCard({ number: 4, stageId: "stage-reminder", threadId: "thr-1" }, { onRemoveReminder: remove });
+  fireEvent.click(screen.getByRole("button", { name: "Remove Reminder from Triage #4" }));
+  expect(remove).toHaveBeenCalledOnce();
+  expect(props.onSetSettled).not.toHaveBeenCalled();
+});
+
+test("the Reminder card menu removes the reminder", () => {
+  const props = renderCard({ stageId: "stage-reminder", threadId: "thr-1", settledAt: 55 });
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "Remove Reminder" }));
+  expect(props.onRemoveReminder).toHaveBeenCalledOnce();
+  expect(props.onSetSettled).not.toHaveBeenCalled();
+});
+
 test("settles an open card from the quick button", () => {
   const props = renderCard({ number: 4, settledAt: null });
   fireEvent.click(screen.getByRole("button", { name: "Mark Triage #4 settled" }));
@@ -253,6 +270,7 @@ function baseProps(task: Task): TaskCardProps {
     onRun: vi.fn(),
     onStop: vi.fn(),
     onSetSettled: vi.fn(),
+    onRemoveReminder: vi.fn(),
     onSetRead: vi.fn(),
     onDelete: vi.fn(),
     onDragStart: vi.fn(),

@@ -4,6 +4,7 @@ import {
   experimental_THREAD_ACTION_GROUPS,
   experimental_THREAD_INFO_SECTION_GROUPS,
   experimental_useSidebarThreads,
+  experimental_useRpcQuery,
   useBbContext,
   useBbNavigate,
   useRealtime,
@@ -31,6 +32,7 @@ import {
   stageTone,
 } from "@/lib/triage-format";
 import { claimTriageRefresh } from "@/lib/triage-mounts";
+import { reminderContract } from "@/lib/reminder-contract";
 import { patchTaskRead, patchTaskStage, useOpenTaskRequests, useTriage } from "@/lib/triage-store";
 import { REMINDER_STAGE_ID, type NotificationLevel, type Stage, type Task } from "@/lib/triage-types";
 import type { rpcContract } from "./server";
@@ -356,6 +358,10 @@ function TriageBoard() {
                           settled ? `Settled Triage #${task.number}` : `Reopened Triage #${task.number}`,
                         )
                       }
+                      onRemoveReminder={() => void taskAction(
+                        () => rpc.call("removeThreadReminder", { threadId: task.threadId! }),
+                        "Removed Reminder",
+                      )}
                       onSetRead={(read) => {
                         patchTaskRead(task.number, read);
                         void rpc.call("setTaskRead", { number: task.number, read }).then(refresh, refresh);
@@ -411,18 +417,22 @@ export default definePluginApp((app) => {
     title: "Mark as Reminder",
     icon: "Bell",
     group: experimental_THREAD_ACTION_GROUPS.organize,
-    useData: () => useRpc<typeof rpcContract>(),
-    item: ({ thread, data: rpc }) => {
-      if (thread.archivedAt !== null) return null;
+    useData: () => ({
+      rpc: useRpc<typeof rpcContract>(),
+      reminderThreadIds: experimental_useRpcQuery({ contract: reminderContract, method: "reminderThreadIds", input: null }).data,
+    }),
+    item: ({ thread, data }) => {
+      if (thread.archivedAt !== null || !data.reminderThreadIds) return null;
+      const reminder = data.reminderThreadIds.includes(thread.id);
       return {
-        label: "Mark as Reminder",
+        label: reminder ? "Remove Reminder" : "Mark as Reminder",
         icon: "Bell",
         async run() {
           try {
-            await rpc.call("markThreadReminder", { threadId: thread.id });
-            toast.success("Marked as Reminder");
+            await data.rpc.call(reminder ? "removeThreadReminder" : "markThreadReminder", { threadId: thread.id });
+            toast.success(reminder ? "Removed Reminder" : "Marked as Reminder");
           } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not mark the thread as a reminder");
+            toast.error(error instanceof Error ? error.message : reminder ? "Could not remove the reminder" : "Could not mark the thread as a reminder");
           }
         },
       };

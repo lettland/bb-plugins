@@ -51,6 +51,7 @@ export interface TaskCardProps {
   onRun: () => void;
   onStop: () => void;
   onSetSettled: (settled: boolean) => void;
+  onRemoveReminder: () => void;
   onSetRead: (read: boolean) => void;
   onDelete: () => void;
   onDragStart: () => void;
@@ -71,6 +72,7 @@ function TaskCard({
   onRun,
   onStop,
   onSetSettled,
+  onRemoveReminder,
   onSetRead,
   onDelete,
   onDragStart,
@@ -84,6 +86,12 @@ function TaskCard({
   const status = presentRunState(task);
   const brand = agentBrand(task.providerId, task.model);
   const stamp = task.scheduledAt ?? task.updatedAt;
+  const reminder = task.stageId === REMINDER_STAGE_ID;
+  const action = reminder
+    ? { label: "Remove Reminder", buttonLabel: `Remove Reminder from Triage #${task.number}`, icon: "Check" as const, run: onRemoveReminder }
+    : task.settledAt
+      ? { label: "Reopen", buttonLabel: `Reopen Triage #${task.number}`, icon: "ArchiveRestore" as const, run: () => onSetSettled(false) }
+      : { label: "Mark settled", buttonLabel: `Mark Triage #${task.number} settled`, icon: "Check" as const, run: () => onSetSettled(true) };
 
   return (
     <>
@@ -115,13 +123,13 @@ function TaskCard({
               variant="ghost"
               size="icon"
               className="size-7"
-              aria-label={task.settledAt ? `Reopen Triage #${task.number}` : `Mark Triage #${task.number} settled`}
+              aria-label={action.buttonLabel}
               onClick={(event) => {
                 event.stopPropagation();
-                onSetSettled(!task.settledAt);
+                action.run();
               }}
             >
-              <Icon name={task.settledAt ? "ArchiveRestore" : "Check"} className="size-4" aria-hidden="true" />
+              <Icon name={action.icon} className="size-4" aria-hidden="true" />
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -170,9 +178,9 @@ function TaskCard({
                   {task.readAt === null ? "Mark read" : "Mark unread"}
                 </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem onSelect={() => onSetSettled(!task.settledAt)}>
-                  <Icon name={task.settledAt ? "ArchiveRestore" : "Check"} aria-hidden="true" />
-                  {task.settledAt ? "Reopen" : "Mark settled"}
+                <DropdownMenuItem onSelect={action.run}>
+                  <Icon name={action.icon} aria-hidden="true" />
+                  {action.label}
                 </DropdownMenuItem>
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
