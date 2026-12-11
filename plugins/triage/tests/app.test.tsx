@@ -1085,6 +1085,29 @@ describe("sidebar drafts", () => {
 
 const flushBoard = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
 
+test("Reminder shows run statuses and includes settled running reminders in the Running filter", async () => {
+  const snapshot = cloneSnapshot();
+  snapshot.stages.push({ id: "stage-reminder", name: "Reminder", position: 600, systemRole: null });
+  snapshot.tasks = [
+    task({ number: 91, title: "Working reminder", stageId: "stage-reminder", threadId: "thr-working", runState: "working", settledAt: 42 }),
+    task({ number: 92, title: "Completed reminder", stageId: "stage-reminder", threadId: "thr-completed", runState: "completed", settledAt: 42 }),
+    task({ number: 93, title: "Waiting reminder", stageId: "stage-reminder", threadId: "thr-waiting", runState: "idle", attentionReason: "Input needed" }),
+    task({ number: 94, title: "Settled working task", stageId: "stage-progress", threadId: "thr-settled", runState: "working", settledAt: 42 }),
+  ];
+  renderBoard({ snapshot: () => snapshot });
+  await screen.findByText("Working reminder");
+  const reminder = within(columnOf("Reminder"));
+  for (const [title, label] of [["Working reminder", "Working"], ["Completed reminder", "Completed"], ["Waiting reminder", "Waiting for you"]]) {
+    expect(reminder.getByText(title)).toBeTruthy();
+    expect(within(cardElement(title)).getByText(label)).toBeTruthy();
+  }
+  fireEvent.click(screen.getByRole("button", { name: /^Running\s*1$/ }));
+  expect(reminder.getByText("Working reminder")).toBeTruthy();
+  expect(screen.queryByText("Completed reminder")).toBeNull();
+  expect(screen.queryByText("Waiting reminder")).toBeNull();
+  expect(screen.queryByText("Settled working task")).toBeNull();
+});
+
 test("Reminder displays a settled failed card with a draft in its own column", async () => {
   const snapshot = cloneSnapshot();
   snapshot.stages.push({ id: "stage-reminder", name: "Reminder", position: 600, systemRole: null });

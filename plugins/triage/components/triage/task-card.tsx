@@ -81,7 +81,7 @@ function TaskCard({
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const [renaming, setRenaming] = React.useState(false);
   const hasReadState = supportsTaskRead(task);
-  const showStatus = task.runState !== "idle" && task.runState !== "completed";
+  const showStatus = task.stageId === REMINDER_STAGE_ID || (task.runState !== "idle" && task.runState !== "completed");
   const running = isTaskRunning(task);
   const status = presentRunState(task);
   const brand = agentBrand(task.providerId, task.model);

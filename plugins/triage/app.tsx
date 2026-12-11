@@ -128,7 +128,7 @@ function matchesFilter(task: Task, filter: TaskFilter, drafted: boolean, stages:
   const open = drafted || task.settledAt === null;
   switch (filter) {
     case "live":
-      return open && isTaskRunning(task);
+      return (open || task.stageId === REMINDER_STAGE_ID) && isTaskRunning(task);
     case "unread":
       return open && supportsTaskRead(task) && task.readAt === null;
     case "settled":
