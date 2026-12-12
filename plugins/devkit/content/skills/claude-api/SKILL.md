@@ -36,7 +36,7 @@ Headers:
 
 {
   "model": "claude-opus-5-5",
-  "max_tokens": 1024,
+  "max_tokens": 16000,
   "system": [ { "type":"text", "text":"You are a careful code reviewer." } ],
   "messages": [
     { "role":"user", "content":[ {"type":"text","text":"Review this diff:..."} ] }
@@ -92,7 +92,7 @@ Add `"cache_control": { "type": "ephemeral", "ttl": "5m" }` to a content block. 
 
 ```jsonc
 { "model":"claude-opus-5-5", "max_tokens":16000,
-  "thinking": { "type":"adaptive" },
+  "thinking": { "type":"adaptive", "display":"summarized" },
   "output_config": { "effort":"high" },
   "messages":[ ... ] }
 ```
@@ -106,7 +106,7 @@ Response includes `thinking` content blocks before the final `text`:
 ]
 ```
 
-Control depth with `output_config.effort` (`low`…`max`; the default is `medium` on Opus 5.5, so set it explicitly). `budget_tokens` and non-default sampling params (`temperature`, `top_p`, `top_k`) return 400 on current models. Adaptive thinking interleaves with tool calls without a beta header. Thinking text is empty by default (`display: "omitted"`); set `"thinking": {"type":"adaptive","display":"summarized"}` to read it. **Persist `thinking` blocks verbatim across turns** — stripping them breaks the model's chain.
+Control depth with `output_config.effort` (`low`…`max`; the default is `medium` on Opus 5.5, so set it explicitly). `budget_tokens` and non-default sampling params (`temperature`, `top_p`, `top_k`) return 400 on current models. Adaptive thinking interleaves with tool calls without a beta header. Without `"display":"summarized"` the `thinking` text comes back empty (the default is `"omitted"`). **Persist `thinking` blocks verbatim across turns** — stripping them breaks the model's chain.
 
 ## Tool use
 

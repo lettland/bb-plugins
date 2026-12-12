@@ -51,7 +51,7 @@ defer cancel()
 
 resp, err := client.Messages.New(ctx, anthropic.MessageNewParams{
     Model:     "claude-opus-5-5",                 // pin specific version, not "latest"
-    MaxTokens: 1024,
+    MaxTokens: 16000,                             // thinking is always on and counts toward this
     System: []anthropic.TextBlockParam{
         { Text: "You are a careful code reviewer." },
     },
@@ -129,7 +129,7 @@ tools := []anthropic.ToolUnionParam{
 }
 
 resp, _ := client.Messages.New(ctx, anthropic.MessageNewParams{
-    Model: "claude-opus-5-5", MaxTokens: 1024,
+    Model: "claude-opus-5-5", MaxTokens: 16000,
     Tools: tools,
     ToolChoice: anthropic.ToolChoiceParamOfAuto(),
     Messages: messages,
