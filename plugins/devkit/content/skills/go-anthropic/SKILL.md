@@ -50,7 +50,7 @@ ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 defer cancel()
 
 resp, err := client.Messages.New(ctx, anthropic.MessageNewParams{
-    Model:     anthropic.ModelClaudeSonnet4_6,    // pin specific version, not "latest"
+    Model:     "claude-opus-5-5",                 // pin specific version, not "latest"
     MaxTokens: 1024,
     System: []anthropic.TextBlockParam{
         { Text: "You are a careful code reviewer." },
@@ -58,7 +58,6 @@ resp, err := client.Messages.New(ctx, anthropic.MessageNewParams{
     Messages: []anthropic.MessageParam{
         anthropic.NewUserMessage(anthropic.NewTextBlock("Review this diff: ...")),
     },
-    Temperature: anthropic.Float(0.2),  // param.Opt — use anthropic.Float / anthropic.Int helpers
 })
 if err != nil {
     var apiErr *anthropic.Error
@@ -130,7 +129,7 @@ tools := []anthropic.ToolUnionParam{
 }
 
 resp, _ := client.Messages.New(ctx, anthropic.MessageNewParams{
-    Model: anthropic.ModelClaudeSonnet4_6, MaxTokens: 1024,
+    Model: "claude-opus-5-5", MaxTokens: 1024,
     Tools: tools,
     ToolChoice: anthropic.ToolChoiceParamOfAuto(),
     Messages: messages,
@@ -177,7 +176,8 @@ After the call, read `resp.Usage.CacheReadInputTokens` to confirm hits. See [[cl
 ## Extended thinking
 
 ```go
-Thinking: anthropic.ThinkingConfigParamOfEnabled(2000),  // budget_tokens
+Thinking:     anthropic.ThinkingConfigParamUnion{OfAdaptive: &anthropic.ThinkingConfigAdaptiveParam{}},
+OutputConfig: anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortHigh},  // effort sets depth; budget_tokens returns 400 on current models
 ```
 
 The `thinking` blocks come back in `resp.Content` alongside `text` blocks. **Pass `resp.ToParam()` straight back into the next turn** — it preserves the thinking signature; `Message.ToParam()` is the right way to round-trip an assistant turn including thinking blocks.
@@ -195,7 +195,7 @@ Pair every `MaxTokens` with `context.WithTimeout`. Cap concurrency with a buffer
 - `option.WithMaxRetries(10)` with no jitter cap — turns 429 storms into doom loops; default 2 is fine
 - Calling `cancel()` only on the happy path — leak; always `defer cancel()`
 - Hardcoding `ANTHROPIC_API_KEY` — load from env or a secrets manager ([[secrets-vault]] / [[secrets-kms]])
-- Pinning `anthropic.ModelClaudeSonnet4_6` everywhere and never re-evaluating — re-eval against the matrix as Haiku/Opus shift
+- Pinning one model ID everywhere and never re-evaluating — re-eval against the matrix as Haiku/Opus shift
 
 ## Red flags
 

@@ -15,15 +15,15 @@ metadata:
 
 **Iron Law: every request to `/v1/messages` carries `model`, `max_tokens`, and explicit `system` + `messages`. Tool failures are reported as `tool_result` content blocks with `is_error: true` — NOT as HTTP errors. Prompt caching breakpoints are placed at _stable prefix boundaries_ (system → tools → long context → conversation tail); putting `cache_control` on a tail message defeats the cache. Pin `anthropic-version` and never read the model ID from user input.**
 
-**Snapshot:** Current model family as of 2026-05 — Opus 4.7 (`claude-opus-4-7`), Sonnet 4.6 (`claude-sonnet-4-6`), Haiku 4.5 (`claude-haiku-4-5-20251001`). Endpoint base: `https://api.anthropic.com`. API version header: `anthropic-version: 2023-06-01` (stable). Beta features ride on `anthropic-beta` headers.
+**Models:** query `GET /v1/models` for the live list. Current defaults: Opus 5.5 (`claude-opus-5-5`), Sonnet 5.5 (`claude-sonnet-5-5`), Haiku 5.5 (`claude-haiku-5-5`); Fable 5.2 (`claude-fable-5-2`) for the hardest work. Endpoint base: `https://api.anthropic.com`. API version header: `anthropic-version: 2023-06-01` (stable). Beta features ride on `anthropic-beta` headers.
 
 ## Model matrix
 
 | Model      | When to pick                                                      | Cost shape                                            |
 | ---------- | ----------------------------------------------------------------- | ----------------------------------------------------- |
-| Opus 4.7   | hardest reasoning, agentic loops, ambiguity tolerance             | high $/tok; lower latency than prior Opus generations |
-| Sonnet 4.6 | default workhorse — coding, RAG, structured tool use              | middle; the right answer 80% of the time              |
-| Haiku 4.5  | high-volume classification, routing, summarization, fast UI calls | lowest $/tok; smallest context-fill cost              |
+| Opus 5.5   | default; hardest reasoning, agentic loops, ambiguity tolerance    | high $/tok; lower latency than prior Opus generations |
+| Sonnet 5.5 | everyday coding, RAG, structured tool use                         | middle; the right answer 80% of the time              |
+| Haiku 5.5  | high-volume classification, routing, summarization, fast UI calls | lowest $/tok; smallest context-fill cost              |
 
 ## Request envelope
 
@@ -35,13 +35,12 @@ Headers:
   content-type: application/json
 
 {
-  "model": "claude-sonnet-4-6",
+  "model": "claude-opus-5-5",
   "max_tokens": 1024,
   "system": [ { "type":"text", "text":"You are a careful code reviewer." } ],
   "messages": [
     { "role":"user", "content":[ {"type":"text","text":"Review this diff:..."} ] }
   ],
-  "temperature": 0.2,
   "stop_sequences": ["</done>"]
 }
 ```
@@ -51,7 +50,7 @@ Headers:
 ```jsonc
 {
   "id":"msg_01...", "type":"message", "role":"assistant",
-  "model":"claude-sonnet-4-6",
+  "model":"claude-opus-5-5",
   "content":[ {"type":"text","text":"..."} ],
   "stop_reason":"end_turn" | "max_tokens" | "stop_sequence" | "tool_use" | "pause_turn" | "refusal",
   "usage": { "input_tokens":345, "output_tokens":120,
@@ -92,8 +91,9 @@ Add `"cache_control": { "type": "ephemeral", "ttl": "5m" }` to a content block. 
 ## Extended thinking
 
 ```jsonc
-{ "model":"claude-sonnet-4-6", "max_tokens":4096,
-  "thinking": { "type":"enabled", "budget_tokens":2000 },
+{ "model":"claude-opus-5-5", "max_tokens":16000,
+  "thinking": { "type":"adaptive" },
+  "output_config": { "effort":"high" },
   "messages":[ ... ] }
 ```
 
@@ -106,7 +106,7 @@ Response includes `thinking` content blocks before the final `text`:
 ]
 ```
 
-`budget_tokens` is a soft cap on the thinking allotment; output_tokens beyond `budget_tokens` count toward `max_tokens`. With tool use you can opt into **interleaved thinking** (header `anthropic-beta: interleaved-thinking-2025-05-14`) so the model thinks between tool calls. **Persist `thinking` blocks verbatim across turns** — stripping them breaks the model's chain.
+Control depth with `output_config.effort` (`low`…`max`; the default is `medium` on Opus 5.5, so set it explicitly). `budget_tokens` and non-default sampling params (`temperature`, `top_p`, `top_k`) return 400 on current models. Adaptive thinking interleaves with tool calls without a beta header. Thinking text is empty by default (`display: "omitted"`); set `"thinking": {"type":"adaptive","display":"summarized"}` to read it. **Persist `thinking` blocks verbatim across turns** — stripping them breaks the model's chain.
 
 ## Tool use
 

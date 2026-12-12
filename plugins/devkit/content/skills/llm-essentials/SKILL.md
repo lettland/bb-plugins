@@ -53,7 +53,7 @@ Three strategies, in order of preference:
 | -------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------- |
 | **System role**            | every call                              | "You are a careful X. Answer in Y format." — 1–3 sentences                                |
 | **Few-shot**               | classification, format-sensitive output | 3–8 examples in `user` / `assistant` pairs; quality > quantity                            |
-| **Chain-of-thought (CoT)** | multi-step reasoning, math, planning    | "Think step by step" or use a `thinking` mode if the provider has one                     |
+| **Chain-of-thought (CoT)** | multi-step reasoning, math, planning    | the provider's thinking mode + effort; "think step by step" only for non-thinking models |
 | **Role / persona**         | tone shaping                            | "Respond as a senior reviewer." Avoid theatrical roles — they degrade accuracy            |
 | **Negative instructions**  | curb known failure modes                | "Do not invent fields not in the schema." Sparingly — too many constraints reduce quality |
 | **Output framing**         | structured short outputs                | "Reply with one of: APPROVE, REJECT, ESCALATE." Pair with `stop_sequences`                |

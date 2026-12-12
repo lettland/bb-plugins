@@ -39,7 +39,7 @@ import (
 )
 
 llm, err := openai.New(openai.WithToken(os.Getenv("OPENAI_API_KEY")), openai.WithModel("gpt-4o-mini"))
-// or: anthropic.New(anthropic.WithToken(...), anthropic.WithModel("claude-3-5-sonnet-latest"))
+// or: anthropic.New(anthropic.WithToken(...), anthropic.WithModel("claude-opus-5-5"))
 // or: ollama.New(ollama.WithModel("llama3.2"))                              // local, no token
 ```
 
