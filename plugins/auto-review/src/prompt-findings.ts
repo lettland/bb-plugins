@@ -100,7 +100,7 @@ function commitOnlyOutcomes(merge: boolean): string {
     "`committed` (the work is committed)",
     ...(merge ? ["`merged` (committed and merged into the mainline)"] : []),
     "`uncommitted` (changes were left uncommitted — because the checks failed, a Blocker is still open, or the work is unfinished)",
-    "`blocked` (you had to stop: a secret, or a failed commit or merge)",
+    "`blocked` (you had to stop: a secret, a failed commit or merge, or the user asked to stop)",
     "`no-changes` (nothing was left to commit)",
   ].join("; ");
 }
@@ -110,6 +110,7 @@ function commitOnlyOutcomes(merge: boolean): string {
  * not reviewed whatever the agent writes, so the step asks for no review
  * steps and no `skipped` list, and tells the agent not to call the turn reviewed.
  */
-export function commitOnlyReportStep(merge: boolean): string {
-  return `Before your final reply, call the ReportReview tool once to record this turn. ${REPORT_TOOL_NOTE} Pass \`outcome\` — ${commitOnlyOutcomes(merge)} — a short \`summary\`, and \`findings\`: one entry for each earlier finding listed above that you re-checked (\`fixed\` once it is gone, \`open\` while it is still there, under its listed key), and one for a secret or credential you found (\`open\`, with \`security: true\`); leave it empty when there is none. ${FINDING_FIELDS} Code review is off, so you did not review the code: never describe this turn as reviewed. ${REPORT_CLOSING}`;
+export function commitOnlyReportStep(merge: boolean, missingPlan: boolean): string {
+  const planEntry = missingPlan ? "the missing-plan Blocker named above (`open`, severity `blocker`, under a new key when a listed one is for another change); " : "";
+  return `Before your final reply, call the ReportReview tool once to record this turn. ${REPORT_TOOL_NOTE} Pass \`outcome\` — ${commitOnlyOutcomes(merge)} — a short \`summary\`, and \`findings\`: ${planEntry}one entry for each earlier finding listed above that you re-checked (\`fixed\` once it is gone, \`open\` while it is still there, under its listed key); and one for each secret or credential you found (\`open\`, severity \`blocker\`, with \`security: true\`). Leave it empty when there is none of these. ${FINDING_FIELDS} Code review is off, so you did not review the code: never describe this turn as reviewed. ${REPORT_CLOSING}`;
 }

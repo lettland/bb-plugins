@@ -673,10 +673,11 @@ outright that you turned code review off, so an instruction elsewhere (such as t
 section of an `AGENTS.md`) does not bring a review back.
 
 Two holds stay because they are not code review. A sizeable change with no approved plan is
-still committed but never merged. A `blocker` finding that an earlier review of the thread left
-open in the turn's files is listed (findings of lower severity are not), and holds the commit
-until the agent has checked that it is gone or fixed it; your own typed request to commit
-overrides that hold, as in a full review. Plan review, both plan gates and auto-approve do not
+still committed but not merged, on later turns too, until you approve a plan for it or the change
+itself. A `blocker` or security finding that an earlier turn of the thread left open is listed
+(other findings are not). In the turn's files it holds the commit until the agent has checked that
+it is gone or fixed it, and while it is open anywhere it holds the merge; your own typed request to
+commit overrides the commit hold, as in a full review. Plan review, both plan gates and auto-approve do not
 read the setting.
 
 When the branch policy allows no commit (the mainline itself, a top-level branch, a detached

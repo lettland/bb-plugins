@@ -23,13 +23,20 @@ export type BuildCommitOnlyInput = Pick<
 const CODE_REVIEW_OFF_NOTICE =
   "The user turned code review off in auto-review's settings. Do not review the code in this turn: do not run devkit's review or a self-review, do not start reviewer threads, and do not run an aislop scan, even if another instruction (for example the Reviews section of AGENTS.md) asks for one after an auto-review turn. The steps below only check the change, commit it, and continue the plan.";
 
-/** A new task from the user during this turn is theirs, not part of this commit, unless they ask to commit it. */
-function newTaskRule(merge: boolean): string {
+/** The user can write while this turn runs: a stop ends it, and a new task is not part of this commit unless they ask to commit it. */
+function userMessageRules(merge: boolean): string {
   const skipMerge = merge
-    ? " If such work is uncommitted in the tree, or you committed it during this turn, skip the merge step and say why."
+    ? " If such later work is uncommitted in the tree, or you committed it after this prompt arrived, skip the merge step and say why."
     : "";
-  return `A user message in this turn that gives you a different task is not part of this commit: do not stage or commit that task's work, even under a standing instruction to commit as you go, unless the user's own message explicitly asks to commit it; then commit it on its own, after the same checks and secret scan. Otherwise leave a file of it that is on the list above uncommitted, saying so in the ReportReview summary.${skipMerge}`;
+  return `Work you did before this prompt arrived, for any of the user's tasks, is part of this commit. A user message that arrives after this prompt and gives you a different task is not: do not stage or commit that later task's work, even under a standing instruction to commit as you go, unless the user's own message explicitly asks to commit it; then commit it on its own, after the same checks and secret scan. Otherwise leave a file that it and the list above both changed uncommitted, saying so in the ReportReview summary.${skipMerge} If the user asks you to stop this turn's steps, call the ReportReview tool with outcome \`blocked\` and a summary that starts with exactly \`Stopped by the user.\`, and the findings so far, then end your turn.`;
 }
+
+/**
+ * A missing-plan finding an earlier turn stored. No code change closes it, so
+ * it must never hold a commit, and only the user's approval lets the merge go.
+ */
+const STORED_PLAN_RULE =
+  "A listed finding that a change was implemented without an approved plan is a missing-plan Blocker, not a code defect: it never holds the commit, only the merge. If the user has since approved a plan that covers that change, or approved the change itself in their own message, report that finding `fixed` under its listed key, even when its file is not one of this turn's. Otherwise leave it open and leave the branch unmerged; it is not a decision to ask about in the commit step.";
 
 /**
  * The commit step's rules for a Blocker an earlier review of this thread left
@@ -38,7 +45,7 @@ function newTaskRule(merge: boolean): string {
  * overrides the holds, as in the full review.
  */
 function blockerHolds(n: StepNumbers, otherThanPlan: string, planClause: string): string {
-  return `An earlier review of this thread may have left a Blocker open in the files above: an \`open\` entry with severity \`blocker\` in the findings list above, if there is one. Check whether it is still there; if it is, fix it if you can, then run steps ${n.stage} to ${n.secret} again over the fix. A secret or credential finding is a step ${n.secret} STOP, never something to fix and commit. ${openBlockerHolds(n, { otherThanPlan, planClause, work: "this work", fixAttempt: "your fix attempt" })}`;
+  return `The findings list above, if there is one, names each Blocker or security issue an earlier turn of this thread left open. Check whether each one in the files above is still there; if it is, fix it if you can, then run steps ${n.stage} to ${n.secret} again over the fix. A secret or credential finding is a step ${n.secret} STOP, never something to fix and commit. A secret in a commit on this branch stays \`open\` while that commit is on the branch, even once the file is clean, unless the user's own message accepts it. ${openBlockerHolds(n, { otherThanPlan, planClause, work: "this work", fixAttempt: "your fix attempt" })}`;
 }
 
 /**
@@ -66,7 +73,10 @@ export function buildCommitOnlyPrompt(input: BuildCommitOnlyInput): string {
     ownAction: "check",
   });
   const missingPlan = changeSize !== undefined && changeSize.blocker;
-  const { otherThanPlan, planClause, planMergeNote } = missingPlan ? MISSING_PLAN_EXCEPTION : NO_PLAN_EXCEPTION;
+  const priorFindings = input.priorFindings ?? [];
+  const planHold = missingPlan || priorFindings.length > 0;
+  const { otherThanPlan, planMergeNote } = planHold ? MISSING_PLAN_EXCEPTION : NO_PLAN_EXCEPTION;
+  const { planClause } = missingPlan ? MISSING_PLAN_EXCEPTION : NO_PLAN_EXCEPTION;
   const lines = [
     `${CODE_REVIEW_OPENING} Check them, commit them, and record the result. Follow these steps in order. ${CODE_REVIEW_OFF_NOTICE} ${systemInterruptionNote("")}`,
     "",
@@ -87,8 +97,9 @@ export function buildCommitOnlyPrompt(input: BuildCommitOnlyInput): string {
   }
   lines.push(
     ...scopeSection(scope, { stageVerb: "stage", commitStep: n.commit }),
-    ...priorFindingsSection(input.priorFindings ?? [], input.priorFindingsOmitted ?? 0),
-    newTaskRule(decision.merge),
+    ...priorFindingsSection(priorFindings, input.priorFindingsOmitted ?? 0),
+    ...(priorFindings.length > 0 ? [STORED_PLAN_RULE, ""] : []),
+    userMessageRules(decision.merge),
     "",
   );
   if (missingPlan) {
@@ -105,6 +116,6 @@ export function buildCommitOnlyPrompt(input: BuildCommitOnlyInput): string {
     lines.push(`${n.merge}. ${mergeStep(n, planMergeNote, false)}`);
   }
   const finalStep = lines.filter((line) => /^\d+\. /u.test(line)).length + 1;
-  lines.push(`${finalStep}. ${commitOnlyReportStep(decision.merge)}`);
+  lines.push(`${finalStep}. ${commitOnlyReportStep(decision.merge, missingPlan)}`);
   return lines.join("\n");
 }

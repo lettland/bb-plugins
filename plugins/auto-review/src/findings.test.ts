@@ -563,6 +563,21 @@ describe("openFindingsForPrompt", () => {
     ]);
   });
 
+  it("lists an open security finding of any severity for a commit-only turn, and keeps it security when re-reported without the flag", () => {
+    const store = run(
+      report([finding({ key: "secret", severity: "high", security: true }), finding({ key: "high-open", severity: "high" })]),
+      report([finding({ key: "secret", severity: "high" })]),
+    );
+    expect(openFindingsForPrompt(store, T0 + 60_000, true).findings.map((entry) => entry.key)).toEqual(["secret"]);
+  });
+
+  it("takes the security flag back with the rest of a report its own review replaces", () => {
+    const first = mergeReport(run(report([finding({ key: "k", severity: "high" })])), report([finding({ key: "k", severity: "high", security: true })]), 900, T0).store;
+    expect(openFindingsForPrompt(first, T0, true).findings).toHaveLength(1);
+    const replaced = mergeReport(first, report([finding({ key: "k", severity: "high" })]), 900, T0).store;
+    expect(openFindingsForPrompt(replaced, T0, true).findings).toHaveLength(0);
+  });
+
   it("caps the blockers a commit-only turn lists and counts the rest as omitted", () => {
     const many = Array.from({ length: MAX_PROMPT_FINDINGS + 2 }, (_, index) => finding({ key: `b${index}`, severity: "blocker" }));
     const only = openFindingsForPrompt(run(report([...many, finding({ key: "high-open", severity: "high" })])), T0 + 60_000, true);

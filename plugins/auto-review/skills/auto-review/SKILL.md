@@ -448,9 +448,10 @@ rules. It drops the review, the aislop scan, the reviewer threads, the review ba
 `Done:` condition on the merge. Plan review, both plan gates and auto-approve are unchanged.
 
 Two holds stay: a change sized non-trivial with no approved plan is committed but not merged (the
-missing-plan Blocker), and an earlier open finding of severity `blocker` in the turn's files is
-listed (lower severities are not) and holds the commit until the agent has checked that it is
-gone or fixed it, unless your own typed message explicitly asks to commit.
+missing-plan Blocker), on later turns too, until you approve a plan for it or the change itself;
+and an earlier open finding that is a `blocker` or a security issue is listed (others are not) and,
+in the turn's files, holds the commit until the agent has checked that it is gone or fixed it,
+unless your own typed message explicitly asks to commit.
 
 A turn the branch policy gives no commit (the mainline itself, a top-level branch, a detached
 HEAD) or one over 400 files sends no turn: `status` shows `stood-down (code-review-off)`. The

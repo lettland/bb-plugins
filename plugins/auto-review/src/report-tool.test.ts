@@ -513,6 +513,7 @@ describe("ReportReview for a commit-only turn (codeReviewOff latched at dispatch
 
   it("reads the latch only: a turn latched as a full review keeps its review-code check and its summary as written", async () => {
     await withHost({ events: [] }, async (host, metadata) => {
+      await host.harness.setSettings({ codeReview: false });
       Object.assign(metadata, REQUIRED_STATE);
       const result = await call(host, REPORT);
       expect(result).toContain("incomplete, not committed");

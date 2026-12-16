@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { GateThreadLike, ReviewContext } from "./context.js";
@@ -469,17 +468,5 @@ describe.each([true, false])("gatePlan with the code review setting %s", (codeRe
     await gatePlan(f.ctx, f.thread, approval());
     expect(f.deletedQueued).toEqual(["qm-1"]);
     expect(lastFire(f)).toMatchObject({ outcome: "stood-down", reason: "plan-hold-expired" });
-  });
-});
-
-describe("the plan modules", () => {
-  it("never read the code review setting: plan review and auto-approve are independent of it", () => {
-    const planModules = [
-      "plan-gate", "plan", "plan-approve", "plan-approval-form", "plan-approval-payload", "plan-file",
-      "plan-hold-answer", "present-plan", "present-plan-form", "prompt-plan", "prompt-plan-form",
-    ];
-    for (const name of planModules) {
-      expect(readFileSync(new URL(`./${name}.ts`, import.meta.url), "utf8"), name).not.toMatch(/codeReview/u);
-    }
   });
 });

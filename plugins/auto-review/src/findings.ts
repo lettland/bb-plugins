@@ -52,6 +52,7 @@ function snapshot(chain: FindingChain): NonNullable<FindingChain["before"]> {
     dismissCount: chain.dismissCount,
     reRaised: chain.reRaised,
     lastReviewId: chain.lastReviewId,
+    security: chain.security,
   };
 }
 
@@ -79,6 +80,7 @@ function revertReview(
         line: before.line,
         reason: before.reason,
         dismissReason: before.dismissReason,
+        security: before.security,
       };
       continue;
     }
@@ -131,6 +133,7 @@ function applyFinding(
         reRaised: false,
         lastReviewId: reviewId,
         createdByReviewId: reviewId,
+        security: finding.security,
       },
     };
   }
@@ -153,6 +156,7 @@ function applyFinding(
     lastSeenAt: now,
     lastReviewId: reviewId,
     before: snapshot(existing),
+    security: existing.security === true || finding.security,
   };
   if (finding.status === "open") {
     next.raisedCount = existing.raisedCount + 1;
@@ -350,17 +354,17 @@ function promptOrder(left: FindingChain, right: FindingChain): number {
  * The chains the next review is told about: every open one (re-raised first,
  * then by severity) plus recently dismissed false positives, whose keys the
  * agent should reuse. Capped; `omitted` says how many did not fit. With
- * `blockersOnly` (a commit-only turn, which reviews nothing) only the open
- * chains of severity `blocker` are listed: the ones that hold a commit.
+ * `holdsOnly` (a commit-only turn, which reviews nothing) only the open chains
+ * that hold a commit or a merge are listed: severity `blocker`, or security.
  */
 export function openFindingsForPrompt(
   store: FindingsStore,
   now: number,
-  blockersOnly = false,
+  holdsOnly = false,
 ): { findings: PromptFinding[]; omitted: number } {
   const chains = Object.values(store.chains).filter((chain) =>
-    blockersOnly
-      ? chain.status === "open" && chain.severity === "blocker"
+    holdsOnly
+      ? chain.status === "open" && (chain.severity === "blocker" || chain.security === true)
       : chain.status === "open" ||
         (chain.status === "false-positive" && now - chain.lastSeenAt <= FALSE_POSITIVE_PROMPT_WINDOW_MS),
   );

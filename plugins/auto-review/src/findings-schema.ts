@@ -97,6 +97,8 @@ const chainStateSchema = z.object({
   dismissCount: z.number().int().nonnegative(),
   reRaised: z.boolean(),
   lastReviewId: z.number(),
+  /** Any report called it a secret, credential or other security issue; it stays set. */
+  security: z.boolean().optional(),
 });
 
 export const findingChainSchema = chainStateSchema.extend({

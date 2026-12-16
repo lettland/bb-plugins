@@ -254,8 +254,9 @@ one provider-neutral implementation driven by bb's `thread.idle` event.
   and tests, the secret scan (which still stops the commit), the commit, the plan continuation and
   the local merge, and drops the review, the reviewer threads, the aislop scan, the review baseline
   and the `Done:` condition on the merge. Two holds stay: a sizeable change with no approved plan
-  is committed but not merged, and an earlier open `blocker` finding in the turn's files holds the
-  commit (lower severities are not listed). The turn starts with the same
+  is committed but not merged, and an earlier open `blocker` or security finding in the turn's
+  files holds the commit (other findings are not listed); a stored missing-plan finding holds only
+  the merge, until the user approves. The turn starts with the same
   `CODE_REVIEW_OPENING`, so `detect-events` still finds it; its step text is shared with the full
   review through step-number parameters, and the full prompt stays byte-identical (a golden test
   compares it). A turn that cannot commit (branch policy, or over 400 files) sends nothing and

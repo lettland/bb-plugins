@@ -78,15 +78,15 @@ describe("priorFindingsSection: a finding without a reason", () => {
 
 describe("commitOnlyReportStep", () => {
   it("names the outcomes of a turn that always commits, and the merge only when the branch merges", () => {
-    const merging = commitOnlyReportStep(true);
+    const merging = commitOnlyReportStep(true, false);
     for (const outcome of ["`committed`", "`merged`", "`uncommitted`", "`blocked`", "`no-changes`"]) {
       expect(merging).toContain(outcome);
     }
-    expect(commitOnlyReportStep(false)).not.toContain("`merged`");
+    expect(commitOnlyReportStep(false, false)).not.toContain("`merged`");
   });
 
   it("asks for no skipped list, no Done line and no review, and says not to call the turn reviewed", () => {
-    const step = commitOnlyReportStep(true);
+    const step = commitOnlyReportStep(true, false);
     expect(step).not.toContain("skipped");
     expect(step).not.toContain("incomplete");
     expect(step).not.toContain("Done:");
@@ -94,7 +94,7 @@ describe("commitOnlyReportStep", () => {
   });
 
   it("keeps the finding key rules, the secret rule and the repeat-call rule of the full report", () => {
-    const step = commitOnlyReportStep(false);
+    const step = commitOnlyReportStep(false, false);
     const full = reportReviewStep({ commit: true, merge: false } as never, false);
     for (const shared of [
       "Use a stable `key` per issue so a repeat is recognised",
@@ -106,5 +106,11 @@ describe("commitOnlyReportStep", () => {
       expect(full).toContain(shared);
     }
     expect(step).toContain("under its listed key");
+  });
+
+  it("asks for a secret as a security blocker, and for the missing-plan Blocker only when there is one", () => {
+    expect(commitOnlyReportStep(true, false)).toContain("(`open`, severity `blocker`, with `security: true`)");
+    expect(commitOnlyReportStep(true, false)).not.toContain("missing-plan");
+    expect(commitOnlyReportStep(true, true)).toContain("`findings`: the missing-plan Blocker named above (`open`, severity `blocker`, under a new key when a listed one is for another change); one entry for each earlier finding");
   });
 });

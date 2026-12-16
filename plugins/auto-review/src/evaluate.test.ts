@@ -344,6 +344,31 @@ describe("evaluate with code review off", () => {
     expect(fire).toMatchObject({ outcome: "stood-down", reason: "code-review-off", commit: true, merge: true });
   });
 
+  it("unparks a deferred turn it stands down, so the thread is not left latched", async () => {
+    const { ctx, metadata, kvWrites, thread } = fakeBb({ phase: "deferred", deferredSince: Date.now(), turnStart: { sinceSeq: 1 } });
+    ctx.globals.codeReview = false;
+    lookups.fetchWorkspace.mockResolvedValueOnce(onDev);
+    lookups.turnChangedPaths.mockResolvedValueOnce({ ...turn, paths: ["src/a.ts"] });
+    await evaluate(ctx, thread("env"));
+    expect(kvWrites.find(([key]) => key === "lastfire:p:thr")?.[1]).toMatchObject({ reason: "code-review-off" });
+    expect(metadata.phase).toBe("idle");
+    expect(metadata.turnStart).toBeUndefined();
+    expect(metadata.deferredSince).toBeUndefined();
+  });
+
+  it("carries the work instead when a user message arrived during detection", async () => {
+    const { ctx, metadata, kvWrites, thread } = fakeBb({ turnStart: { sinceSeq: 1 } });
+    ctx.globals.codeReview = false;
+    lookups.fetchWorkspace.mockResolvedValueOnce(onDev);
+    lookups.turnChangedPaths.mockImplementationOnce(async () => {
+      turns.userTurnQueued.mockResolvedValue({ busy: false, queued: true, userQueued: true });
+      return { ...turn, paths: ["src/a.ts"] };
+    });
+    await evaluate(ctx, thread("env"));
+    expect(kvWrites.find(([key]) => key === "lastfire:p:thr")?.[1]).not.toMatchObject({ reason: "code-review-off" });
+    expect(metadata.turnStart).toEqual({ sinceSeq: 1 });
+  });
+
   it("still reviews the same two turns with code review on", async () => {
     expect((await run(true, onDev, ["src/a.ts"])).dispatched).toBe(1);
     expect((await run(true, overflowWorkspace, manyPaths)).dispatched).toBe(1);

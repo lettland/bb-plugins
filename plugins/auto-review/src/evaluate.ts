@@ -378,9 +378,6 @@ export async function evaluate(
   ) {
     return;
   }
-  if (await standDownCodeReviewOff(ctx, thread, state, config, { decision, base, scope: reviewed.scope })) {
-    return;
-  }
   // Detection can take minutes; a user turn that started or was queued
   // meanwhile still carries the review, as at the start of the idle. A
   // wake-up that started meanwhile carries only what the user queued
@@ -389,6 +386,9 @@ export async function evaluate(
   const { busy, userQueued } = await userTurnQueued(ctx, thread.id);
   if (userQueued || (busy && (await userTurnRunning(ctx, thread.id, lastIdleFloor(state))))) {
     await carryOver(ctx, thread, state, busy);
+    return;
+  }
+  if (await standDownCodeReviewOff(ctx, thread, state, config, { decision, base, scope: reviewed.scope })) {
     return;
   }
   const outcome = await dispatchReview(ctx, {
