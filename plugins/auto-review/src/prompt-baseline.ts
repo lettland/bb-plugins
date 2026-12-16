@@ -1,4 +1,4 @@
-import type { ReviewMode } from "./prompt.js";
+import type { ReviewMode } from "./prompt-shared.js";
 
 /**
  * Review-prompt text about delta-scoped reviews. The plugin keeps the baselines

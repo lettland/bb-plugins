@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { createFakePluginHost, type CreateFakePluginHostOptions } from "@get-bb/plugin-sdk/testing";
 import { createReviewContext, type EffectiveConfig } from "./context.js";
 import { commitScanHead, committedSinceHead, devkitRunning, dispatchReview } from "./dispatch.js";
-import { buildReviewPrompt, renderScope, type ReviewMode } from "./prompt.js";
+import { emptyStore, type ReviewReport } from "./findings-schema.js";
+import { writeFindings } from "./findings-store.js";
+import { mergeReport } from "./findings.js";
+import { buildReviewPrompt, CODE_REVIEW_OPENING, renderScope, type ReviewMode } from "./prompt.js";
 import type { ThreadState } from "./state.js";
 
 const state = {
@@ -55,6 +58,14 @@ async function withDispatch(
     lastCodeReviewSeq?: number;
     /** The turn's files in scope. Default: one file, `a.ts`. */
     scope?: string[];
+    /** The global `codeReview` setting the dispatch reads. Default: on. */
+    codeReview?: boolean;
+    /** Whether the branch is merge-eligible. Default: no. */
+    merge?: boolean;
+    /** Findings an earlier review of the thread reported, stored before the dispatch. */
+    seedFindings?: ReviewReport["findings"];
+    /** What the turn's commit lists hold, over the default of none. */
+    turn?: { commits?: string[]; foreignCommits?: Array<{ sha: string; threadId: string }>; upstreamCommits?: string[]; parkedCommits?: string[] };
   },
   body: (
     calls: MetadataCall[],
@@ -124,6 +135,10 @@ async function withDispatch(
   } as unknown as CreateFakePluginHostOptions["sdk"];
   const host = createFakePluginHost({ pluginId: "auto-review", sdk, agentSkillIds: ["auto-review"] });
   try {
+    if (options.seedFindings !== undefined) {
+      const report = { outcome: "uncommitted", summary: "earlier", findings: options.seedFindings } as ReviewReport;
+      await writeFindings(host.bb, "thr_1", mergeReport(emptyStore(), report, 1, 1).store);
+    }
     await dispatchReview(await createReviewContext(host.bb), {
       thread: {
         parentThreadId: null,
@@ -136,15 +151,16 @@ async function withDispatch(
         projectId: "project-1",
       },
       state: {
+        phase: "idle",
         ...(options.lastCodeReviewSeq === undefined ? {} : { lastCodeReviewSeq: options.lastCodeReviewSeq }),
       } as ThreadState,
       environmentId: "env-1",
-      config: { reviewMode: options.reviewMode } as EffectiveConfig,
-      decision: { commit: true, merge: false },
+      config: { reviewMode: options.reviewMode, codeReview: options.codeReview ?? true } as EffectiveConfig,
+      decision: { commit: true, merge: options.merge ?? false },
       base: "main",
       isWorktree: false,
       scope: options.scope ?? ["a.ts"],
-      turn: { paths: ["a.ts"], commits: [], committedPaths: [], foreignCommits: [], upstreamCommits: [], parkedCommits: [], parkedPaths: [] },
+      turn: { paths: ["a.ts"], commits: [], committedPaths: [], foreignCommits: [], upstreamCommits: [], parkedCommits: [], parkedPaths: [], ...options.turn },
     });
     await body(calls, host.bb, sent);
   } finally {
@@ -705,7 +721,7 @@ describe("dispatchReview with a foreign commit", () => {
         },
         state: {} as ThreadState,
         environmentId: "env-1",
-        config: { reviewMode: "self" } as EffectiveConfig,
+        config: { reviewMode: "self", codeReview: true } as EffectiveConfig,
         decision: { commit: true, merge: false },
         base: "main",
         isWorktree: false,
@@ -724,5 +740,157 @@ describe("dispatchReview with a foreign commit", () => {
     } finally {
       await host.harness.dispose();
     }
+  });
+});
+
+describe("dispatchReview with code review off", () => {
+  const THREAD_ID = "thr_1";
+  const aislop = { enabled: true, status: "running", cliCommand: { name: "aislop" } };
+  const devkit = { enabled: true, status: "running", cliCommand: { name: "devkit" } };
+  const BLOCKER_LINE = "report Blocker: implemented without an approved plan; do not merge";
+  const workspaceOf = (files: Array<Record<string, unknown>>) => ({
+    status: async () => ({
+      outcome: "available",
+      workspace: { checkout: { kind: "branch", headSha: "0123abcd" }, workingTree: { files } },
+    }),
+    diffFile: async ({ path }: { path: string }) => ({ path, content: "a1\n", contentEncoding: "utf8", sizeBytes: 3 }),
+  });
+  const inFloor = workspaceOf([{ path: "a.ts", status: "M", insertions: 3, deletions: 2 }]);
+  const overFloor = workspaceOf([{ path: "a.ts", status: "M", insertions: 30, deletions: 30 }]);
+  const finding = (key: string, severity: "blocker" | "high", status: "open" | "fixed") => ({
+    key,
+    title: `Title of ${key}`,
+    file: "a.ts",
+    severity,
+    status,
+  });
+
+  it("sends the commit-only prompt and latches codeReviewOff, never reviewSkillRequired, even in devkit mode", async () => {
+    await withDispatch(
+      { reviewMode: "devkit", plugins: [devkit, aislop], codeReview: false, merge: true },
+      async (calls, _bb, sent) => {
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.startsWith(CODE_REVIEW_OPENING)).toBe(true);
+        expect(sent[0]).toContain("The user turned code review off in auto-review's settings.");
+        expect(sent[0]).not.toContain("devkit_load_skill");
+        expect(sent[0]).not.toContain("bb aislop scan");
+        expect(sent[0]).toContain("Merge the current branch into this repository's mainline locally");
+        expect(calls[0].set).toMatchObject({ phase: "awaiting-review", codeReviewOff: true, lastCodeReviewSeq: 500 });
+        expect(calls[0].set?.reviewSkillRequired).toBeUndefined();
+        expect(calls[0].remove).toContain("reviewSkillRequired");
+        expect(calls[0].remove).not.toContain("codeReviewOff");
+      },
+    );
+  });
+
+  it("clears the latch and sends the full review with the setting on, aislop scan included", async () => {
+    await withDispatch({ reviewMode: "auto", plugins: [aislop] }, async (calls, _bb, sent) => {
+      expect(sent[0]).toContain("bb aislop scan");
+      expect(sent[0]).not.toContain("turned code review off");
+      expect(calls[0].set?.codeReviewOff).toBeUndefined();
+      expect(calls[0].remove).toContain("codeReviewOff");
+    });
+  });
+
+  it("stages no review baseline", async () => {
+    await withDispatch(
+      { reviewMode: "auto", plugins: [], codeReview: false, environments: inFloor },
+      async (_calls, bb) => {
+        expect(await bb.storage.kv.get(`baseline:code:${THREAD_ID}`)).toBeUndefined();
+      },
+    );
+    await withDispatch({ reviewMode: "auto", plugins: [], environments: inFloor }, async (_calls, bb) => {
+      expect(await bb.storage.kv.get(`baseline:code:${THREAD_ID}`)).toBeDefined();
+    });
+  });
+
+  it("lists only the open blockers of earlier reviews", async () => {
+    await withDispatch(
+      {
+        reviewMode: "auto",
+        plugins: [],
+        codeReview: false,
+        seedFindings: [
+          finding("a-ts:blocker-open", "blocker", "open"),
+          finding("a-ts:high-open", "high", "open"),
+          finding("a-ts:blocker-fixed", "blocker", "fixed"),
+        ],
+      },
+      async (_calls, _bb, sent) => {
+        expect(sent[0]).toContain("a-ts:blocker-open | blocker | open |");
+        expect(sent[0]).not.toContain("a-ts:high-open");
+        expect(sent[0]).not.toContain("a-ts:blocker-fixed");
+      },
+    );
+  });
+
+  it("lists them all with the setting on", async () => {
+    await withDispatch(
+      {
+        reviewMode: "auto",
+        plugins: [],
+        seedFindings: [finding("a-ts:blocker-open", "blocker", "open"), finding("a-ts:high-open", "high", "open")],
+      },
+      async (_calls, _bb, sent) => {
+        expect(sent[0]).toContain("a-ts:blocker-open");
+        expect(sent[0]).toContain("a-ts:high-open");
+      },
+    );
+  });
+
+  it("keeps the missing-plan hold: a sizeable change with no approved plan gets the Blocker, one within the floor does not", async () => {
+    await withDispatch(
+      { reviewMode: "auto", plugins: [], codeReview: false, merge: true, environments: overFloor, callRpc: { verdict: "trivial", messageSeq: 10 }, events: [] },
+      async (_calls, _bb, sent) => {
+        expect(sent[0]).toContain(BLOCKER_LINE);
+        expect(sent[0]).toContain("it alone does not hold the commit");
+      },
+    );
+    await withDispatch(
+      { reviewMode: "auto", plugins: [], codeReview: false, environments: inFloor, callRpc: { verdict: "trivial", messageSeq: 10 }, events: [] },
+      async (_calls, _bb, sent) => {
+        expect(sent[0]).not.toContain(BLOCKER_LINE);
+      },
+    );
+  });
+
+  it("names the commits others made during the turn, as the full review does, with the secret scan step numbered for this prompt", async () => {
+    const turn = { foreignCommits: [{ sha: "abc1234", threadId: "thr_sibling" }], parkedCommits: ["0a1b2c3"], upstreamCommits: ["def5678"] };
+    await withDispatch({ reviewMode: "auto", plugins: [], codeReview: false, turn }, async (_calls, _bb, sent) => {
+      expect(sent[0]).toContain("Another thread in this checkout made this commit during this turn: abc1234.");
+      expect(sent[0]).toContain("arrived while this turn waited in the review queue: 0a1b2c3");
+      expect(sent[0]).toContain("reported (step 3).");
+      expect(sent[0]).not.toContain("reported (step 5).");
+    });
+    await withDispatch({ reviewMode: "auto", plugins: [], turn }, async (_calls, _bb, sent) => {
+      expect(sent[0]).toContain("reported (step 5).");
+    });
+  });
+
+  it("clears both latches when the host refuses the send for a running user turn", async () => {
+    const refusal = {
+      status: 409,
+      code: "thread_user_work_pending",
+      body: { details: { reason: "queued" } },
+    };
+    await withDispatch(
+      { reviewMode: "devkit", plugins: [], codeReview: false, sendThrows: refusal },
+      async (calls) => {
+        expect(calls[0].set).toMatchObject({ phase: "awaiting-review", codeReviewOff: true });
+        const last = calls.at(-1);
+        expect(last?.remove).toEqual(expect.arrayContaining(["reviewSkillRequired", "codeReviewOff", "dispatchedAt"]));
+      },
+    );
+  });
+
+  it("clears the latch when the send fails for good", async () => {
+    await withDispatch(
+      { reviewMode: "auto", plugins: [], codeReview: false, sendThrows: "kaboom" },
+      async (calls) => {
+        expect(calls[0].set).toMatchObject({ phase: "awaiting-review", codeReviewOff: true });
+        expect(calls.at(-1)?.set).toMatchObject({ phase: "idle" });
+        expect(calls.at(-1)?.remove).toContain("codeReviewOff");
+      },
+    );
   });
 });

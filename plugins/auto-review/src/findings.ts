@@ -349,16 +349,20 @@ function promptOrder(left: FindingChain, right: FindingChain): number {
 /**
  * The chains the next review is told about: every open one (re-raised first,
  * then by severity) plus recently dismissed false positives, whose keys the
- * agent should reuse. Capped; `omitted` says how many did not fit.
+ * agent should reuse. Capped; `omitted` says how many did not fit. With
+ * `blockersOnly` (a commit-only turn, which reviews nothing) only the open
+ * chains of severity `blocker` are listed: the ones that hold a commit.
  */
 export function openFindingsForPrompt(
   store: FindingsStore,
   now: number,
+  blockersOnly = false,
 ): { findings: PromptFinding[]; omitted: number } {
-  const chains = Object.values(store.chains).filter(
-    (chain) =>
-      chain.status === "open" ||
-      (chain.status === "false-positive" && now - chain.lastSeenAt <= FALSE_POSITIVE_PROMPT_WINDOW_MS),
+  const chains = Object.values(store.chains).filter((chain) =>
+    blockersOnly
+      ? chain.status === "open" && chain.severity === "blocker"
+      : chain.status === "open" ||
+        (chain.status === "false-positive" && now - chain.lastSeenAt <= FALSE_POSITIVE_PROMPT_WINDOW_MS),
   );
   chains.sort(
     (left, right) =>

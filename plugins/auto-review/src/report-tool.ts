@@ -21,6 +21,8 @@ const NO_REVIEW_MESSAGE =
 
 /** The summary prefix the prompt prescribes for a stand-down (see src/prompt.ts). */
 const STOOD_DOWN_PREFIX = "Stood down: no own edits.";
+/** Added to a stored summary when the turn was a commit-only one, so the record never reads as a passed review. */
+const CODE_REVIEW_OFF_PREFIX = "Code review off:";
 /** The plugin's own skipped step: what the evidence check says about the agent's `review-code` load. */
 const REVIEW_CODE_NOT_LOADED = "review-code was not loaded";
 
@@ -146,15 +148,22 @@ export async function reportReview(
     }
     // `blocked` and a documented stand-down are exempt from the check; a
     // stand-down reviewed nothing, so its baseline is never recorded clean.
+    // A commit-only turn (latched at dispatch) never asked for a review, so
+    // there is no step to skip; what it reviewed is nothing, so its baseline
+    // is never clean either. The stand-down test reads the agent's own summary,
+    // before the prefix below is added.
     const standDown = isStandDown(report);
+    const reviewOff = state.codeReviewOff === true;
     const skipped =
-      standDown || report.outcome === "blocked"
+      standDown || reviewOff || report.outcome === "blocked"
         ? { steps: [] as string[], unknown: false }
         : await skippedSteps(bb, ctx.threadId, state, report);
-    const notClean = standDown || skipped.steps.length > 0 || skipped.unknown;
+    const notClean = standDown || reviewOff || skipped.steps.length > 0 || skipped.unknown;
+    const recorded =
+      reviewOff && !standDown ? { ...report, summary: `${CODE_REVIEW_OFF_PREFIX} ${report.summary}` } : report;
     const merged = mergeReport(
       await readFindings(bb, ctx.threadId),
-      report,
+      recorded,
       state.reviewDeliveredAt,
       Date.now(),
       skipped.steps.length > 0

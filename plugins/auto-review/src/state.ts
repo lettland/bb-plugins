@@ -143,6 +143,7 @@ export const threadStateSchema = z.object({
    * key, so every reset clears it together with the phase it belongs to.
    */
   reviewSkillRequired: z.literal(true).optional(),
+  codeReviewOff: z.literal(true).optional(), // Latched at dispatch with whether the prompt sent was the commit-only one; `ReportReview` reads it at report time, never the setting, so a toggle mid-flight cannot mix modes. A latch key.
   /**
    * Set when a plan's first presentation was held back for review; the next
    * presentation (the reviewed plan) is released to the user and clears it.
@@ -297,6 +298,7 @@ export const LATCH_KEYS: readonly string[] = [
   "handledTurnEndSeq",
   "reviewTurnEndSeq",
   "reviewSkillRequired",
+  "codeReviewOff",
 ];
 
 /** Native plan-gate keys, cleared together whenever that gate disarms. */

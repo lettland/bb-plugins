@@ -450,3 +450,73 @@ describe("ReportReview", () => {
     });
   });
 });
+
+describe("ReportReview for a commit-only turn (codeReviewOff latched at dispatch)", () => {
+  const OFF_STATE = { phase: "awaiting-review", dispatchedAt: 1, reviewDeliveredAt: 500, codeReviewOff: true, lastCodeReviewSeq: 100 };
+
+  it("accepts a report without any review-code load, as committed, and prefixes the stored summary", async () => {
+    await withHost({ events: [] }, async (host, metadata) => {
+      Object.assign(metadata, OFF_STATE);
+      const result = await call(host, REPORT);
+      expect(result).toContain("Review recorded: committed (1 open, 0 fixed, 0 false positive)");
+      expect(result).not.toContain("incomplete");
+      const store = await readFindings(host.bb, THREAD_ID);
+      expect(store.lastReport).toMatchObject({ reviewId: 500, outcome: "committed", summary: "Code review off: done" });
+      expect(store.incidents).toEqual([]);
+    });
+  });
+
+  it("never records the baseline as clean, even for a report with no findings", async () => {
+    await withHost({ events: [] }, async (host, metadata) => {
+      Object.assign(metadata, OFF_STATE);
+      await seedBaseline(host);
+      await call(host, { outcome: "merged", summary: "all good", findings: [] });
+      expect(await baselineClean(host)).toBe(false);
+    });
+  });
+
+  it("ignores declared skipped steps: a review nobody asked for is never recorded as incomplete", async () => {
+    await withHost({ events: [] }, async (host, metadata) => {
+      Object.assign(metadata, OFF_STATE);
+      const result = await call(host, { ...REPORT, skipped: ["the review", "the aislop scan"] });
+      expect(result).not.toContain("incomplete");
+      const store = await readFindings(host.bb, THREAD_ID);
+      expect(store.lastReport?.outcome).toBe("committed");
+      expect(store.incidents).toEqual([]);
+      expect(autoReviewWarns(host)).toEqual([]);
+    });
+  });
+
+  it("prefixes a blocked report too", async () => {
+    await withHost({}, async (host, metadata) => {
+      Object.assign(metadata, OFF_STATE);
+      await call(host, { outcome: "blocked", summary: "secret found", findings: [] });
+      expect((await readFindings(host.bb, THREAD_ID)).lastReport).toMatchObject({
+        outcome: "blocked",
+        summary: "Code review off: secret found",
+      });
+    });
+  });
+
+  it("keeps a stand-down exact: the stored summary has no prefix, so the stand-down is still recognised as one", async () => {
+    await withHost({}, async (host, metadata) => {
+      Object.assign(metadata, OFF_STATE);
+      await seedBaseline(host);
+      await call(host, { outcome: "no-changes", summary: "Stood down: no own edits. Nothing of mine.", findings: [] });
+      expect((await readFindings(host.bb, THREAD_ID)).lastReport).toMatchObject({
+        outcome: "no-changes",
+        summary: "Stood down: no own edits. Nothing of mine.",
+      });
+      expect(await baselineClean(host)).toBe(false);
+    });
+  });
+
+  it("reads the latch only: a turn latched as a full review keeps its review-code check and its summary as written", async () => {
+    await withHost({ events: [] }, async (host, metadata) => {
+      Object.assign(metadata, REQUIRED_STATE);
+      const result = await call(host, REPORT);
+      expect(result).toContain("incomplete, not committed");
+      expect((await readFindings(host.bb, THREAD_ID)).lastReport?.summary).toBe("done");
+    });
+  });
+});

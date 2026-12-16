@@ -424,6 +424,10 @@ All commands accept `--json`.
   In `devkit` and `auto` (with devkit) modes the plan gate also checks that the agent loaded
   `review-code` (see *The review-code check*); `self` mode checks nothing.
 
+- **Review code changes** (`codeReview`) — global only, for every project, on by default; there is
+  no per-project override and no CLI command. Off: the turn sent after the agent changes code only
+  checks, commits, continues the plan and merges. See *Code review off* below.
+
 Every code review also runs `bb aislop scan` while the aislop plugin is installed and
 running; with it missing or disabled, the review prompt leaves the step out. The scan
 also runs on the root branch itself (there it scans the unpushed commits and uncommitted
@@ -431,6 +435,34 @@ changes), and against the turn-start commit when the turn already committed its 
 Its findings are advice: only real problems in the files the turn touched are fixed,
 pre-existing lines included; false positives and findings that go against the project's own
 rules are left alone and listed with a one-line reason.
+
+### Code review off
+
+With `codeReview` off, the prompt (it starts with the same `[bb auto-review] auto-review
+attributed file changes to your recent work.` opening) tells the agent you turned code review off
+and not to review, spawn reviewer threads or run an aislop scan, even if another instruction asks
+for one. It keeps: the "not my edits" guard (`Stood down: no own edits.`), staging only the turn's
+own files, the completeness check, typecheck/build and tests, the secret scan (a secret stops the
+commit), the commit, the plan continuation and the local merge with its clean-tree and conflict
+rules. It drops the review, the aislop scan, the reviewer threads, the review baseline, and the
+`Done:` condition on the merge. Plan review, both plan gates and auto-approve are unchanged.
+
+Two holds stay: a change sized non-trivial with no approved plan is committed but not merged (the
+missing-plan Blocker), and an earlier open finding of severity `blocker` in the turn's files is
+listed (lower severities are not) and holds the commit until the agent has checked that it is
+gone or fixed it, unless your own typed message explicitly asks to commit.
+
+A turn the branch policy gives no commit (the mainline itself, a top-level branch, a detached
+HEAD) or one over 400 files sends no turn: `status` shows `stood-down (code-review-off)`. The
+checks and secret scan that turn would have run do not run either.
+
+`ReportReview` still records the outcome. When the turn was latched as commit-only at dispatch
+(`codeReviewOff` in the thread's state, cleared with the other latch keys, never read from the
+setting at report time), it is accepted without a `review-code` load, `skipped` entries are
+ignored so the record is never `incomplete`, the stored summary is prefixed `Code review off:`
+(not on a stand-down), and the review baseline is recorded as not clean. Trade-off: code can
+reach the local mainline with only checks, tests and the secret scan behind it. The advisor
+plugin's own request for `advisor_review` after coding is not changed by this setting.
 
 Per-project overrides are stored by the plugin, not in settings. The settings page edits the
 same storage. The settings page and `auto-approve` refuse a project whose stored record is malformed;
@@ -666,6 +698,9 @@ thread, so the turn's review and commit are never dropped by it.
   agent answers there. Despite the near-identical name, this is a different outcome from the
   `plan-review` reason (also in `FIRE_REASONS` and `lastFire`), which records the plan
   review's own dispatch. `bb auto-review reset` ends the hold and discards the carried work.
+- `code-review-off` — the global `codeReview` setting is off and the turn cannot commit (the branch
+  policy, or more than 400 files), so no turn was sent. Paired with outcome `stood-down`. Nothing
+  was reviewed, checked or secret-scanned; the changes stay as they are.
 - `disabled` — disabled globally or for this project.
 - `plan-approved` — a plan that completed the review cycle was approved automatically
   (project opted in with `auto-approve on`). Paired with outcome `fired`.

@@ -75,11 +75,41 @@ function reportOutcomes(decision: Decision, overflow: boolean): string {
   ].join("; ");
 }
 
+const REPORT_TOOL_NOTE =
+  "It may appear with an `mcp__…__` prefix (on Claude Code it is `mcp__bb-bridge__ReportReview`) and may be deferred: load it with ToolSearch first.";
+
+/** How a finding is keyed and filed, shared by both report steps. */
+const FINDING_FIELDS =
+  "Use a stable `key` per issue so a repeat is recognised: lowercase letters, digits and `. _ : / -` only (for example `src-foo-ts:null-check`); `file` is a repo-relative path without spaces (for a finding that is not about a file, give the nearest file). Set `security: true` on a finding about a secret, credential or other security issue, whether you found it, removed it or left it open. Describe secrets by location and type, never by value.";
+
+const REPORT_CLOSING =
+  "If the result changes later in this turn, call it again: the last report wins. If the tool truly cannot be found, say so in your final reply.";
+
 /**
  * The step every branch ends with: the structured report the plugin saves.
  * The tool's name varies by provider (an `mcp__` prefix, possibly deferred
  * behind ToolSearch), so the step says how to find it rather than assuming.
  */
 export function reportReviewStep(decision: Decision, overflow: boolean): string {
-  return `Before your final reply, call the ReportReview tool once to record this review. It may appear with an \`mcp__…__\` prefix (on Claude Code it is \`mcp__bb-bridge__ReportReview\`) and may be deferred: load it with ToolSearch first. Pass \`outcome\` — ${reportOutcomes(decision, overflow)} — a short \`summary\` (when devkit's review ran, start it with that review's final \`Done:\` line, after any exact prefix another step requires), and \`findings\`: one entry per issue the review found, whether you fixed it (\`fixed\`), left it (\`open\`, with a reason when it is outside the files above — an issue you newly found outside those files is reported \`open\` with a reason, unlike a carried-over finding, which you leave out), or judged it a false positive (\`false-positive\`, always with a reason). Use a stable \`key\` per issue so a repeat is recognised: lowercase letters, digits and \`. _ : / -\` only (for example \`src-foo-ts:null-check\`); \`file\` is a repo-relative path without spaces (for a finding that is not about a file, give the nearest file). Set \`security: true\` on a finding about a secret, credential or other security issue, whether you found it, removed it or left it open. Describe secrets by location and type, never by value. If you did not run any part of step 1 as written (the \`review-code\` workflow or any of its lenses, the self-review, or any other step it lists), whether by choice, because another instruction said so, or because it failed, list each such part in \`skipped\` and give the reason in \`summary\` and in your final reply: such a review is recorded as \`incomplete\`, and you must never report or describe it as clean. If the result changes later in this turn, call it again: the last report wins. If the tool truly cannot be found, say so in your final reply.`;
+  return `Before your final reply, call the ReportReview tool once to record this review. ${REPORT_TOOL_NOTE} Pass \`outcome\` — ${reportOutcomes(decision, overflow)} — a short \`summary\` (when devkit's review ran, start it with that review's final \`Done:\` line, after any exact prefix another step requires), and \`findings\`: one entry per issue the review found, whether you fixed it (\`fixed\`), left it (\`open\`, with a reason when it is outside the files above — an issue you newly found outside those files is reported \`open\` with a reason, unlike a carried-over finding, which you leave out), or judged it a false positive (\`false-positive\`, always with a reason). ${FINDING_FIELDS} If you did not run any part of step 1 as written (the \`review-code\` workflow or any of its lenses, the self-review, or any other step it lists), whether by choice, because another instruction said so, or because it failed, list each such part in \`skipped\` and give the reason in \`summary\` and in your final reply: such a review is recorded as \`incomplete\`, and you must never report or describe it as clean. ${REPORT_CLOSING}`;
+}
+
+/** The outcomes a commit-only turn can end in; it always starts from a commit the branch policy allows. */
+function commitOnlyOutcomes(merge: boolean): string {
+  return [
+    "`committed` (the work is committed)",
+    ...(merge ? ["`merged` (committed and merged into the mainline)"] : []),
+    "`uncommitted` (changes were left uncommitted — because the checks failed, a Blocker is still open, or the work is unfinished)",
+    "`blocked` (you had to stop: a secret, or a failed commit or merge)",
+    "`no-changes` (nothing was left to commit)",
+  ].join("; ");
+}
+
+/**
+ * The last step of the commit-only prompt. The plugin records the result as
+ * not reviewed whatever the agent writes, so the step asks for no review
+ * steps and no `skipped` list, and tells the agent not to call the turn reviewed.
+ */
+export function commitOnlyReportStep(merge: boolean): string {
+  return `Before your final reply, call the ReportReview tool once to record this turn. ${REPORT_TOOL_NOTE} Pass \`outcome\` — ${commitOnlyOutcomes(merge)} — a short \`summary\`, and \`findings\`: one entry for each earlier finding listed above that you re-checked (\`fixed\` once it is gone, \`open\` while it is still there, under its listed key), and one for a secret or credential you found (\`open\`, with \`security: true\`); leave it empty when there is none. ${FINDING_FIELDS} Code review is off, so you did not review the code: never describe this turn as reviewed. ${REPORT_CLOSING}`;
 }

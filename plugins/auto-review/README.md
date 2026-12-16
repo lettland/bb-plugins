@@ -628,6 +628,7 @@ plugin, so agents can read it too.
 | Enabled | on | Global kill switch |
 | Merge-eligible mainlines | `master` | Comma-separated branch names a feature branch may be merged into locally |
 | Review mode | `auto` | `auto` uses devkit's calibrated review when `devkit_load_skill` is available, else self-review; `devkit` requires it; `self` always self-reviews |
+| Review code changes | on | Global only, for every project. Off sends only the check, commit, continue and merge turn after the agent changes code: no code review, reviewer threads or aislop scan (see below) |
 | Plan approval form | off | `PresentPlan` asks for plan approval in a form that shows the plan text and holds the agent's turn until you answer (needs a bb build with `experimental_holdToolCall` and `experimental_requireAppAnswer`; the form also survives the end of the turn on a build with `experimental_detachOnAbort`); only an answer given in the app counts, and only for a plan file that did not change after the form opened; a toggle applies to threads started after it; a thread keeps the mode it started with |
 
 Under bb, `auto` (when devkit is available) and `devkit` modes hand the five lens reviews — and
@@ -658,6 +659,38 @@ plans automatically. They write the same storage as `bb auto-review enable|disab
 Only the settings page can set the Auto-review override back to Default; the CLI writes only on or off. If the stored record
 for a project is malformed, the settings page and `auto-approve` refuse to change it (the row disables both controls and shows a
 note); `enable|disable --project <id>` replaces it and discards the stored record.
+
+### Review code changes
+
+Global setting `codeReview`, on by default. It applies to every project; there is no per-project
+override and no CLI command. With it off, the turn auto-review sends after the agent changes
+code no longer reviews the code. It keeps the "not my edits" guard, staging only the turn's own
+files, the completeness check, typecheck/build and tests, the secret scan (a secret still stops
+the commit), the commit, the plan continuation, and the local merge with its clean-tree and
+conflict rules. It drops the devkit review, the self-review, the reviewer threads, the aislop
+scan, the review baseline and the devkit `Done:` condition on the merge. The prompt says
+outright that you turned code review off, so an instruction elsewhere (such as the Reviews
+section of an `AGENTS.md`) does not bring a review back.
+
+Two holds stay because they are not code review. A sizeable change with no approved plan is
+still committed but never merged. A `blocker` finding that an earlier review of the thread left
+open in the turn's files is listed (findings of lower severity are not), and holds the commit
+until the agent has checked that it is gone or fixed it; your own typed request to commit
+overrides that hold, as in a full review. Plan review, both plan gates and auto-approve do not
+read the setting.
+
+When the branch policy allows no commit (the mainline itself, a top-level branch, a detached
+HEAD) or the turn changed more than 400 files, no turn is sent and `status` shows
+`stood-down (code-review-off)`; the checks and secret scan that turn would have run do not run
+either. The agent still calls `ReportReview`. The plugin prefixes the stored summary with
+`Code review off:` (except on a stand-down), ignores `skipped` entries, so the record is never
+`incomplete`, and always records the review baseline as not clean, so unreviewed code never
+counts as reviewed once you turn the setting back on. The setting a turn started with is latched
+at dispatch, so a toggle mid-flight does not mix modes.
+
+Trade-off: code can reach the local mainline with only checks, tests and the secret scan behind
+it. Not covered: the advisor plugin separately asks agents for one `advisor_review` after coding;
+turn that off in the advisor plugin.
 
 ### Plan approval form
 
@@ -811,8 +844,8 @@ All commands accept `--json`.
 
 | Command | What it does |
 |---|---|
-| `bb auto-review status` | Effective state (including `planGate`, whether this thread's plan review is served here by the native ExitPlanMode gate), last-fire outcome (naming the commits a `stale-park` or `already-pushed` stand-down skipped, as `lastFire.skippedCommits`), a `last parked` line for a turn parked behind another review (`lastParkedAt` in `--json`), a `plan hold` line with the age of an armed plan review against its window while one holds the thread (`planHoldArmedAt` and `planHoldWindowMs` in `--json`; no line when no gate holds), and the last review's reported outcome with open/re-raised finding counts (`reviewResult`, plus `omittedFromPrompt`: open findings the next review's prompt cannot list) for the current thread |
-| `bb auto-review show` | Global defaults, project override and resolved settings for the current project |
+| `bb auto-review status` | Effective state (including `codeReview`, the global code review setting, and `planGate`, whether this thread's plan review is served here by the native ExitPlanMode gate), last-fire outcome (naming the commits a `stale-park` or `already-pushed` stand-down skipped, as `lastFire.skippedCommits`), a `last parked` line for a turn parked behind another review (`lastParkedAt` in `--json`), a `plan hold` line with the age of an armed plan review against its window while one holds the thread (`planHoldArmedAt` and `planHoldWindowMs` in `--json`; no line when no gate holds), and the last review's reported outcome with open/re-raised finding counts (`reviewResult`, plus `omittedFromPrompt`: open findings the next review's prompt cannot list) for the current thread |
+| `bb auto-review show` | Global defaults (including `codeReview`), project override and resolved settings for the current project |
 | `bb auto-review enable [--global \| --project <id>]` | Turn it on; bare `enable` is global; `--project` sets the project's override to on (the settings page can also clear it back to Default) |
 | `bb auto-review disable [--global \| --project <id>]` | Turn it off, same scoping |
 | `bb auto-review auto-approve <on\|off> --project <id>` | Approve reviewed plans automatically for one project (off by default); `--project` is required and must exist, and `on` is refused from inside a bb thread (an accident guard, not a security boundary) |

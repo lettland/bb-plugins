@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { GateThreadLike, ReviewContext } from "./context.js";
@@ -115,7 +116,7 @@ function fakeBb(seed: Record<string, unknown> = {}) {
     bb,
     settings: {},
     threadOptOuts: new Set<string>(),
-    globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "self" },
+    globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "self", codeReview: true },
   } as unknown as ReviewContext;
   const thread = {
     id: "thr",
@@ -433,5 +434,52 @@ describe("gatePlan: risk-based selection and reviewer tally", () => {
     await gatePlan(f.ctx, f.thread, approval());
     expect(lastFire(f)).toMatchObject({ reason: "plan-hold-expired", planReviewerCount: 0 });
     expect(lastFire(f)).not.toHaveProperty("planReviewTier");
+  });
+});
+
+describe.each([true, false])("gatePlan with the code review setting %s", (codeReview) => {
+  // Plan review and code review are separate: the gate never reads the setting, so both values behave the same.
+  const withSetting = (f: ReturnType<typeof fakeBb>) => {
+    (f.ctx as { globals: { codeReview: boolean } }).globals.codeReview = codeReview;
+    return f;
+  };
+  const lastFire = (f: ReturnType<typeof fakeBb>) => f.kv.get([...f.kv.keys()].find((key) => key.startsWith("lastfire:")) ?? "");
+
+  it("arms, queues the plan review and denies the plan", async () => {
+    const f = withSetting(fakeBb());
+    await gatePlan(f.ctx, f.thread, approval());
+    expect(f.metadata().planReviewArmedAt).toBeGreaterThan(0);
+    expect(f.metadata().planReviewEntryId).toBe("qm-1");
+    expect(f.resolved).toEqual([
+      { threadId: "thr", interactionId: "pint-1", resolution: { decision: "deny", message: DENY_MESSAGE } },
+    ]);
+    expect(lastFire(f)).toMatchObject({ outcome: "fired", reason: "plan-review" });
+  });
+
+  it("releases the reviewed plan when its queued row is gone", async () => {
+    const f = withSetting(fakeBb({ planReviewArmedAt: Date.now(), planReviewEntryId: "qm-gone", planReviewDeliveredSeq: 7 }));
+    f.bb.sdk.threads.queuedMessages.list = async () => [];
+    await gatePlan(f.ctx, f.thread, approval());
+    expect(f.metadata().planReviewArmedAt).toBeUndefined();
+    expect(f.metadata().planReviewEntryId).toBeUndefined();
+  });
+
+  it("withdraws a queued review whose hold expired", async () => {
+    const f = withSetting(fakeBb({ planReviewArmedAt: Date.now() - STALE_WINDOW_MS - 1, planReviewEntryId: "qm-1" }));
+    await gatePlan(f.ctx, f.thread, approval());
+    expect(f.deletedQueued).toEqual(["qm-1"]);
+    expect(lastFire(f)).toMatchObject({ outcome: "stood-down", reason: "plan-hold-expired" });
+  });
+});
+
+describe("the plan modules", () => {
+  it("never read the code review setting: plan review and auto-approve are independent of it", () => {
+    const planModules = [
+      "plan-gate", "plan", "plan-approve", "plan-approval-form", "plan-approval-payload", "plan-file",
+      "plan-hold-answer", "present-plan", "present-plan-form", "prompt-plan", "prompt-plan-form",
+    ];
+    for (const name of planModules) {
+      expect(readFileSync(new URL(`./${name}.ts`, import.meta.url), "utf8"), name).not.toMatch(/codeReview/u);
+    }
   });
 });

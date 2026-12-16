@@ -55,7 +55,7 @@ import {
   type TurnStart,
 } from "./state.js";
 import { parkStandDown } from "./park-stand-down.js";
-import { keepCursor, standDown } from "./turn-end.js";
+import { keepCursor, standDown, standDownCodeReviewOff } from "./turn-end.js";
 import { userTurnQueued, userTurnRunning } from "./user-turn.js";
 
 /**
@@ -376,6 +376,9 @@ export async function evaluate(
       park,
     })
   ) {
+    return;
+  }
+  if (await standDownCodeReviewOff(ctx, thread, state, config, { decision, base, scope: reviewed.scope })) {
     return;
   }
   // Detection can take minutes; a user turn that started or was queued

@@ -90,6 +90,7 @@ function createCliHost(options: CliHostOptions = {}) {
       mergeEligibleMainlines: ["master"],
       reviewMode: "auto" as const,
       planApprovalForm: false,
+      codeReview: true,
     },
     projectReviewOverrides: new Map<string, boolean>(),
     threadOptOuts: new Set<string>(),
@@ -813,6 +814,7 @@ describe("auto-review cli: status", () => {
       expect(result.stdout).toBe(
         "enabled: true\n" +
           "reviewMode: auto\n" +
+          "codeReview: true\n" +
           "mergeEligibleMainlines: master\n" +
           "autoApprovePlans: false\n" +
           "planGate: false\n" +
@@ -831,6 +833,7 @@ describe("auto-review cli: status", () => {
           mergeEligibleMainlines: ["master", "main"],
           reviewMode: "devkit",
           planApprovalForm: false,
+          codeReview: true,
         },
       },
       async (host) => {
@@ -842,6 +845,7 @@ describe("auto-review cli: status", () => {
           projectId: PROJECT_ID,
           enabled: false,
           reviewMode: "self",
+          codeReview: true,
           mergeEligibleMainlines: ["master", "main"],
           autoApprovePlans: false,
           planGate: false,
@@ -864,7 +868,7 @@ describe("auto-review cli: status", () => {
 
   it("reads the globals afresh on every call", async () => {
     await withHost({}, async (host) => {
-      host.setGlobals({ enabled: false, mergeEligibleMainlines: ["trunk"], reviewMode: "self", planApprovalForm: false });
+      host.setGlobals({ enabled: false, mergeEligibleMainlines: ["trunk"], reviewMode: "self", planApprovalForm: false, codeReview: true });
       const result = await host.run(["status", THREAD_ID]);
       expect(result.stdout).toContain("enabled: false\n");
       expect(result.stdout).toContain("mergeEligibleMainlines: trunk\n");
@@ -1248,7 +1252,7 @@ describe("auto-review cli: status — planGate", () => {
 
   it("is false when disabled globally", async () => {
     await withHost({ threads: { [THREAD_ID]: claudeCodeThread } }, async (host) => {
-      host.setGlobals({ enabled: false, mergeEligibleMainlines: ["master"], reviewMode: "auto", planApprovalForm: false });
+      host.setGlobals({ enabled: false, mergeEligibleMainlines: ["master"], reviewMode: "auto", planApprovalForm: false, codeReview: true });
       const result = await host.run(["status", THREAD_ID, "--json"]);
       expect(parse(result.stdout)).toMatchObject({ planGate: false });
     });
@@ -1265,6 +1269,19 @@ describe("auto-review cli: status — planGate", () => {
   });
 });
 
+describe("auto-review cli: the code review setting", () => {
+  const off = { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto" as const, planApprovalForm: false, codeReview: false };
+
+  it("is shown by status, as text and as JSON, and a project override does not change it", async () => {
+    await withHost({ globals: off }, async (host) => {
+      await host.kv.set(`project:${PROJECT_ID}`, { reviewMode: "self", enabled: true });
+      const text = await host.run(["status"], THREAD_ID);
+      expect(text.stdout).toContain("reviewMode: self\ncodeReview: false\nmergeEligibleMainlines: master\n");
+      expect(parse((await host.run(["status", "--json"], THREAD_ID)).stdout)).toMatchObject({ codeReview: false, reviewMode: "self" });
+    });
+  });
+});
+
 describe("auto-review cli: show", () => {
   it("shows the globals when there is no project in scope", async () => {
     await withHost({}, async (host) => {
@@ -1274,6 +1291,7 @@ describe("auto-review cli: show", () => {
         "project: (none)\n" +
           "enabled: true\n" +
           "reviewMode: auto\n" +
+          "codeReview: true\n" +
           "mergeEligibleMainlines: master\n" +
           "autoApprovePlans: false\n",
       );
@@ -1281,15 +1299,19 @@ describe("auto-review cli: show", () => {
       const payload = await host.run(["show", "--json"]);
       expect(parse(payload.stdout)).toEqual({
         projectId: null,
-        globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto", planApprovalForm: false },
+        globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto", planApprovalForm: false, codeReview: true },
         projectOverride: {},
         effective: {
           enabled: true,
           reviewMode: "auto",
+          codeReview: true,
           mergeEligibleMainlines: ["master"],
           autoApprovePlans: false,
         },
       });
+
+      host.setGlobals({ enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto", planApprovalForm: false, codeReview: false });
+      expect((await host.run(["show"])).stdout).toContain("reviewMode: auto\ncodeReview: false\n");
     });
   });
 
@@ -1304,6 +1326,7 @@ describe("auto-review cli: show", () => {
         "project: project-9\n" +
           "enabled: true\n" +
           "reviewMode: devkit\n" +
+          "codeReview: true\n" +
           "mergeEligibleMainlines: trunk, personal\n" +
           "autoApprovePlans: false\n",
       );
@@ -1311,13 +1334,15 @@ describe("auto-review cli: show", () => {
   });
 
   it("resolves the project from the invoking thread", async () => {
-    await withHost({}, async (host) => {
+    // The global code review setting rides along, off here, whatever the project overrides.
+    await withHost({ globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto", planApprovalForm: false, codeReview: false } }, async (host) => {
       await host.kv.set(`project:${PROJECT_ID}`, { enabled: false });
       const result = await host.run(["show", "--json"], THREAD_ID);
       expect(parse(result.stdout)).toMatchObject({
         projectId: PROJECT_ID,
+        globals: { codeReview: false },
         projectOverride: { enabled: false },
-        effective: { enabled: false },
+        effective: { enabled: false, codeReview: false },
       });
     });
   });

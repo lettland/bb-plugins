@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { priorFindingsSection, reportReviewStep } from "./prompt-findings.js";
+import { commitOnlyReportStep, priorFindingsSection, reportReviewStep } from "./prompt-findings.js";
 
 const finding = (over: Record<string, unknown> = {}) => ({
   key: "null-deref",
@@ -73,5 +73,38 @@ describe("priorFindingsSection: a finding without a reason", () => {
     const lines = priorFindingsSection([finding({ key: "k-noreason", reason: undefined })], 0);
     const row = (lines[1] as string).split("\n")[1] ?? "";
     expect(row.endsWith("Null dereference | ")).toBe(true);
+  });
+});
+
+describe("commitOnlyReportStep", () => {
+  it("names the outcomes of a turn that always commits, and the merge only when the branch merges", () => {
+    const merging = commitOnlyReportStep(true);
+    for (const outcome of ["`committed`", "`merged`", "`uncommitted`", "`blocked`", "`no-changes`"]) {
+      expect(merging).toContain(outcome);
+    }
+    expect(commitOnlyReportStep(false)).not.toContain("`merged`");
+  });
+
+  it("asks for no skipped list, no Done line and no review, and says not to call the turn reviewed", () => {
+    const step = commitOnlyReportStep(true);
+    expect(step).not.toContain("skipped");
+    expect(step).not.toContain("incomplete");
+    expect(step).not.toContain("Done:");
+    expect(step).toContain("Code review is off, so you did not review the code: never describe this turn as reviewed.");
+  });
+
+  it("keeps the finding key rules, the secret rule and the repeat-call rule of the full report", () => {
+    const step = commitOnlyReportStep(false);
+    const full = reportReviewStep({ commit: true, merge: false } as never, false);
+    for (const shared of [
+      "Use a stable `key` per issue so a repeat is recognised",
+      "Describe secrets by location and type, never by value.",
+      "If the result changes later in this turn, call it again: the last report wins.",
+      "(on Claude Code it is `mcp__bb-bridge__ReportReview`)",
+    ]) {
+      expect(step).toContain(shared);
+      expect(full).toContain(shared);
+    }
+    expect(step).toContain("under its listed key");
   });
 });

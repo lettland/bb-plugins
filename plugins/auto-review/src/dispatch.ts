@@ -23,6 +23,7 @@ import { readFindings, recordUnreported } from "./findings-store.js";
 import { openFindingsForPrompt } from "./findings.js";
 import { lastIdleFloor, refreshIdleSnapshot } from "./last-idle.js";
 import { buildReviewPrompt, renderScope } from "./prompt.js";
+import { buildCommitOnlyPrompt } from "./prompt-commit-only.js";
 import { withProviderLock } from "./provider-lock.js";
 import { deliveredPatch } from "./review-outcome.js";
 import { addReview, removeReview } from "./reviews.js";
@@ -213,7 +214,7 @@ async function handleSendError(
     await writeState(bb, thread.id, {
       phase: state.phase,
       ...(state.lastCodeReviewSeq === undefined ? {} : { lastCodeReviewSeq: state.lastCodeReviewSeq }),
-    }, ["dispatchedAt", "reviewSkillRequired", ...(state.lastCodeReviewSeq === undefined ? ["lastCodeReviewSeq"] : [])]);
+    }, ["dispatchedAt", ...PROMPT_LATCHES, ...(state.lastCodeReviewSeq === undefined ? ["lastCodeReviewSeq"] : [])]);
     await removeReview(bb, thread.id);
     if (refusal === "wait") return { kind: "wait" };
     return activityAfterRefusal(ctx, thread, state, refusal, sendCursor);
@@ -246,20 +247,18 @@ async function sendReview(
   thread: GateThreadLike,
   prompt: string,
   extra: FireExtra,
-  reviewSkillRequired: boolean,
+  latches: PromptLatches,
   state: ThreadState,
 ): Promise<DispatchOutcome> {
   const { bb } = ctx;
   const dispatchedAt = Date.now();
   const cursor = await codeReviewCursor(bb, thread.id);
-  const skillLatch: { set: Partial<ThreadState>; remove: string[] } = reviewSkillRequired
-    ? { set: { reviewSkillRequired: true }, remove: [] }
-    : { set: {}, remove: ["reviewSkillRequired"] };
+  const latch = latchPatch(latches);
   await writeState(
     bb,
     thread.id,
-    { phase: "awaiting-review", dispatchedAt, ...cursor, ...skillLatch.set },
-    ["pendingEntryId", "deferredSince", "heldBy", ...skillLatch.remove],
+    { phase: "awaiting-review", dispatchedAt, ...cursor, ...latch.set },
+    ["pendingEntryId", "deferredSince", "heldBy", ...latch.remove],
   );
   await addReview(bb, { threadId: thread.id, providerId: thread.providerId });
   let result: Awaited<ReturnType<typeof bb.sdk.threads.send>>;
@@ -288,15 +287,52 @@ async function sendReview(
   return { kind: "done" };
 }
 
+/** What the prompt sent was built for, latched with the review so `ReportReview` reads it, never the setting or devkit's state at report time. */
+interface PromptLatches {
+  reviewSkillRequired: boolean;
+  codeReviewOff: boolean;
+}
+
+const PROMPT_LATCHES = ["reviewSkillRequired", "codeReviewOff"] as const;
+
+/** The state keys to set for the latches that are on, and to remove for those that are off. */
+function latchPatch(latches: PromptLatches): { set: Partial<ThreadState>; remove: string[] } {
+  const set: Partial<ThreadState> = {};
+  const remove: string[] = [];
+  for (const key of PROMPT_LATCHES) {
+    if (latches[key]) set[key] = true;
+    else remove.push(key);
+  }
+  return { set, remove };
+}
+
 async function prepareReviewPrompt(
   ctx: ReviewContext,
   input: DispatchInput,
   workspace: AvailableWorkspace | null,
   changeSize: Awaited<ReturnType<typeof reviewSize>>,
-): Promise<{ prompt: string; reviewSkillRequired: boolean }> {
+): Promise<{ prompt: string } & PromptLatches> {
   const { thread, state, environmentId, config, decision, scope, turn } = input;
-  const prior = openFindingsForPrompt(await readFindings(ctx.bb, thread.id), Date.now());
+  const codeReviewOff = !config.codeReview;
+  const prior = openFindingsForPrompt(await readFindings(ctx.bb, thread.id), Date.now(), codeReviewOff);
   const rendered = renderScope(scope);
+  if (codeReviewOff) {
+    // No baseline, no aislop lookup and no devkit check: nothing here reviews. The size gate still runs above, for the missing-plan merge hold.
+    const prompt = buildCommitOnlyPrompt({
+      decision,
+      scope: rendered,
+      changeSize,
+      committedSince: committedSinceHead(turn, state),
+      commitScanFrom: commitScanHead(turn, state),
+      foreignCommits: turn.foreignCommits.map(({ sha }) => sha),
+      upstreamCommits: turn.upstreamCommits,
+      parkedCommits: turn.parkedCommits,
+      ownCommits: turn.commits,
+      priorFindings: prior.findings,
+      priorFindingsOmitted: prior.omitted,
+    });
+    return { prompt, reviewSkillRequired: false, codeReviewOff };
+  }
   const reviewSkillRequired =
     config.reviewMode === "devkit" ||
     (config.reviewMode === "auto" && (await devkitRunning(ctx.bb)) === "running");
@@ -316,7 +352,7 @@ async function prepareReviewPrompt(
     priorFindings: prior.findings,
     priorFindingsOmitted: prior.omitted,
   });
-  return { prompt, reviewSkillRequired };
+  return { prompt, reviewSkillRequired, codeReviewOff };
 }
 
 export async function dispatchReview(
@@ -345,7 +381,7 @@ export async function dispatchReview(
       return { kind: "provider-deferred" as const };
     }
 
-    const { prompt, reviewSkillRequired } = await prepareReviewPrompt(ctx, input, workspace, changeSize);
+    const { prompt, ...latches } = await prepareReviewPrompt(ctx, input, workspace, changeSize);
     // A re-park records no parked fields: it reviewed nothing, and the next evaluation decides again.
     const { busy, userQueued } = await userTurnQueued(ctx, thread.id);
     if (userQueued || (busy && await userTurnRunning(ctx, thread.id, lastIdleFloor(state)))) {
@@ -354,7 +390,7 @@ export async function dispatchReview(
     if (busy) {
       return { kind: "wait" as const };
     }
-    return sendReview(ctx, thread, prompt, { ...extra, ...parkedFire(turn) }, reviewSkillRequired, state);
+    return sendReview(ctx, thread, prompt, { ...extra, ...parkedFire(turn) }, latches, state);
   });
   // Hashing the tree stays out of the provider lock so it does not serialise other dispatches. It is read afresh, after the snapshot's start time, for `withoutParked`.
   if (deferred.kind === "provider-deferred") {

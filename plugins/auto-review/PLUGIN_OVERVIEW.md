@@ -248,12 +248,28 @@ one provider-neutral implementation driven by bb's `thread.idle` event.
   reported". Recording an outcome is best-effort and never blocks the latch reset; the orphan
   sweep deletes a thread's findings only on a deleted thread or a structured
   `thread_not_found` / 404.
+- The global setting `codeReview` (on by default; no per-project override, no CLI command) turns
+  off the review of code changes only. With it off, the turn sent after coding keeps the
+  "not my edits" guard, staging only the turn's own files, the completeness check, typecheck/build
+  and tests, the secret scan (which still stops the commit), the commit, the plan continuation and
+  the local merge, and drops the review, the reviewer threads, the aislop scan, the review baseline
+  and the `Done:` condition on the merge. Two holds stay: a sizeable change with no approved plan
+  is committed but not merged, and an earlier open `blocker` finding in the turn's files holds the
+  commit (lower severities are not listed). The turn starts with the same
+  `CODE_REVIEW_OPENING`, so `detect-events` still finds it; its step text is shared with the full
+  review through step-number parameters, and the full prompt stays byte-identical (a golden test
+  compares it). A turn that cannot commit (branch policy, or over 400 files) sends nothing and
+  stands down as `code-review-off`. `codeReviewOff` is latched at dispatch (a latch key, cleared
+  on every reset and on a failed or refused send), and `ReportReview` reads it: no `review-code`
+  check, `skipped` ignored, never `incomplete`, the summary prefixed `Code review off:` (not on a
+  stand-down, which is detected on the agent's own summary first) and the baseline recorded as
+  not clean. Plan gates and `PresentPlan` never read it.
 - Ships enabled (opt-out). Turn it off globally or per project with `bb auto-review`;
   there is no per-thread skip.
 
 ## Surfaces
 
-- Settings: global `enabled`, default `mergeEligibleMainlines`, default `reviewMode`, `planApprovalForm` (off by default), plus a
+- Settings: global `enabled`, default `mergeEligibleMainlines`, default `reviewMode`, `codeReview` (on by default), `planApprovalForm` (off by default), plus a
   Plan auto-approve section listing each project with its own switch (Tools → Auto review).
 - Per-project overrides live in the plugin's own storage.
 - CLI: `bb auto-review status|show|enable|disable|auto-approve|findings|reset` (all `--json`). `status`

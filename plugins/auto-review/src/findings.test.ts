@@ -544,6 +544,32 @@ describe("openFindingsForPrompt", () => {
     expect(omitted).toBe(0);
   });
 
+  it("lists only the open blockers for a commit-only turn: no lower severity, no fixed one, no false positive", () => {
+    const store = run(
+      report([
+        finding({ key: "blocker-open", severity: "blocker" }),
+        finding({ key: "high-open", severity: "high" }),
+        finding({ key: "blocker-fixed", severity: "blocker", status: "fixed" }),
+        finding({ key: "blocker-fp", severity: "blocker", status: "false-positive", reason: "r" }),
+        finding({ key: "low-open", severity: "low" }),
+      ]),
+    );
+    const only = openFindingsForPrompt(store, T0 + 60_000, true);
+    expect(only.findings.map((entry) => entry.key)).toEqual(["blocker-open"]);
+    expect(only.omitted).toBe(0);
+    // The default lists everything a full review is told about.
+    expect(openFindingsForPrompt(store, T0 + 60_000).findings.map((entry) => entry.key)).toEqual([
+      "blocker-open", "high-open", "low-open", "blocker-fp",
+    ]);
+  });
+
+  it("caps the blockers a commit-only turn lists and counts the rest as omitted", () => {
+    const many = Array.from({ length: MAX_PROMPT_FINDINGS + 2 }, (_, index) => finding({ key: `b${index}`, severity: "blocker" }));
+    const only = openFindingsForPrompt(run(report([...many, finding({ key: "high-open", severity: "high" })])), T0 + 60_000, true);
+    expect(only.findings).toHaveLength(MAX_PROMPT_FINDINGS);
+    expect(only.omitted).toBe(2);
+  });
+
   it("leaves out a false positive past the window", () => {
     const store = run(report([finding({ status: "false-positive", reason: "r" })]));
     expect(openFindingsForPrompt(store, T0 + FALSE_POSITIVE_PROMPT_WINDOW_MS).findings).toHaveLength(1);

@@ -42,6 +42,7 @@ export const FIRE_REASONS = [
   "no-new-work",
   "stale-park",
   "already-pushed",
+  "code-review-off",
   "commit-plan",
 ] as const;
 export type FireReason = (typeof FIRE_REASONS)[number];
@@ -83,6 +84,7 @@ export interface GlobalDefaults {
   mergeEligibleMainlines: string[];
   reviewMode: ReviewMode;
   planApprovalForm: boolean;
+  codeReview: boolean;
 }
 
 export interface EffectiveConfig {
@@ -93,6 +95,8 @@ export interface EffectiveConfig {
   autoApprovePlans: boolean;
   /** Global only, off by default: `PresentPlan` asks for approval in a form that holds the turn. */
   planApprovalForm: boolean;
+  /** Global only, on by default: off sends only the check, commit and merge turn after coding, with no code review. */
+  codeReview: boolean;
 }
 
 export function parseMainlines(csv: string): string[] {
@@ -133,6 +137,13 @@ export function defineAutoReviewSettings(bb: BbPluginApi) {
         "PresentPlan asks for plan approval in a form that holds the agent's turn until you answer. Needs a bb build that supports holding a tool call for a form (experimental_holdToolCall) and refusing answers that did not come from the app (experimental_requireAppAnswer); leave off otherwise. If the agent keeps working while the form is open, your bb doesn't support this; turn it off. If Approve is never accepted, your bb lacks experimental_requireAppAnswer: rebuild bb. Only an answer given in the app counts as approval. A toggle applies to threads started after it; a thread keeps the mode it started with.",
       default: false,
     },
+    codeReview: {
+      type: "boolean",
+      label: "Review code changes",
+      description:
+        "When off, the turn auto-review sends after the agent changes code only checks, commits and merges it: no code review, no reviewer threads, no aislop scan. Plan review, the secret scan, the missing-plan merge hold and an earlier open Blocker's commit hold stay. Applies to every project. Not covered: the advisor plugin's own request for an advisor_review after coding.",
+      default: true,
+    },
   });
 }
 
@@ -141,6 +152,7 @@ export function globalDefaultsFrom(values: {
   mergeEligibleMainlines: string;
   reviewMode: string;
   planApprovalForm: boolean;
+  codeReview: boolean;
 }): GlobalDefaults {
   const mainlines = parseMainlines(values.mergeEligibleMainlines);
   const reviewMode = (REVIEW_MODES as readonly string[]).includes(
@@ -154,6 +166,7 @@ export function globalDefaultsFrom(values: {
       mainlines.length > 0 ? mainlines : [...DEFAULT_MERGE_ELIGIBLE_MAINLINES],
     reviewMode,
     planApprovalForm: values.planApprovalForm,
+    codeReview: values.codeReview,
   };
 }
 
@@ -169,6 +182,7 @@ export function effectiveConfig(
     reviewMode: project.reviewMode ?? globals.reviewMode,
     autoApprovePlans: project.autoApprovePlans ?? false,
     planApprovalForm: globals.planApprovalForm,
+    codeReview: globals.codeReview,
   };
 }
 

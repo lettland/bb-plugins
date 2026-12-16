@@ -3,7 +3,9 @@ import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import {
   defineAutoReviewSettings,
   effectiveConfig,
+  FIRE_REASONS,
   globalDefaultsFrom,
+  lastFireSchema,
   parseMainlines,
   readProjectConfig,
   readProjectConfigStatus,
@@ -31,12 +33,14 @@ describe("globalDefaultsFrom", () => {
         mergeEligibleMainlines: "master,trunk",
         reviewMode: "devkit",
         planApprovalForm: false,
+        codeReview: true,
       }),
     ).toEqual({
       enabled: true,
       mergeEligibleMainlines: ["master", "trunk"],
       reviewMode: "devkit",
       planApprovalForm: false,
+      codeReview: true,
     });
   });
 
@@ -47,6 +51,7 @@ describe("globalDefaultsFrom", () => {
         mergeEligibleMainlines: "  ",
         reviewMode: "auto",
         planApprovalForm: false,
+        codeReview: true,
       }).mergeEligibleMainlines,
     ).toEqual(["master"]);
   });
@@ -58,12 +63,13 @@ describe("globalDefaultsFrom", () => {
         mergeEligibleMainlines: "master",
         reviewMode: "nonsense",
         planApprovalForm: false,
+        codeReview: true,
       }).reviewMode,
     ).toBe("auto");
   });
 
   it("passes the plan approval form switch through", () => {
-    const values = { enabled: true, mergeEligibleMainlines: "master", reviewMode: "auto" };
+    const values = { enabled: true, mergeEligibleMainlines: "master", reviewMode: "auto", codeReview: true };
     expect(globalDefaultsFrom({ ...values, planApprovalForm: true }).planApprovalForm).toBe(true);
     expect(globalDefaultsFrom({ ...values, planApprovalForm: false }).planApprovalForm).toBe(false);
   });
@@ -94,6 +100,7 @@ describe("effectiveConfig", () => {
     mergeEligibleMainlines: ["master"],
     reviewMode: "auto",
     planApprovalForm: false,
+    codeReview: true,
   };
 
   it("uses globals when there is no project override", () => {
@@ -103,6 +110,7 @@ describe("effectiveConfig", () => {
       reviewMode: "auto",
       autoApprovePlans: false,
       planApprovalForm: false,
+      codeReview: true,
     });
   });
 
@@ -420,5 +428,38 @@ describe("readProjectConfigStatus", () => {
     } finally {
       await host.harness.dispose();
     }
+  });
+});
+
+describe("the code review setting", () => {
+  it("is a global boolean, on by default, that says what turning it off keeps and what it leaves to the advisor plugin", async () => {
+    const host = createFakePluginHost({ pluginId: "auto-review" });
+    try {
+      const settings = defineAutoReviewSettings(host.bb);
+      expect((await settings.get()).codeReview).toBe(true);
+      const descriptor = host.harness.registrations.settingsDescriptors.codeReview;
+      expect(descriptor).toMatchObject({ type: "boolean", label: "Review code changes", default: true });
+      expect(descriptor.description).toContain("only checks, commits and merges it");
+      expect(descriptor.description).toContain("Plan review, the secret scan, the missing-plan merge hold");
+      expect(descriptor.description).toContain("advisor plugin");
+    } finally {
+      await host.harness.dispose();
+    }
+  });
+
+  it("passes through globalDefaultsFrom and is taken from the globals alone, whatever a project overrides", () => {
+    const values = { enabled: true, mergeEligibleMainlines: "master", reviewMode: "auto", planApprovalForm: false };
+    expect(globalDefaultsFrom({ ...values, codeReview: false }).codeReview).toBe(false);
+    expect(globalDefaultsFrom({ ...values, codeReview: true }).codeReview).toBe(true);
+    const globals = globalDefaultsFrom({ ...values, codeReview: false });
+    expect(effectiveConfig(globals, {}).codeReview).toBe(false);
+    expect(effectiveConfig(globals, { enabled: false, reviewMode: "self" }).codeReview).toBe(false);
+    expect(effectiveConfig({ ...globals, codeReview: true }, { enabled: false }).codeReview).toBe(true);
+  });
+
+  it("has its own fire reason, which a stored last fire accepts", () => {
+    expect(FIRE_REASONS).toContain("code-review-off");
+    const fire = { at: 1, outcome: "stood-down", reason: "code-review-off", commit: false, merge: false, base: null, isWorktree: false, scopePaths: [] };
+    expect(lastFireSchema.safeParse(fire).success).toBe(true);
   });
 });

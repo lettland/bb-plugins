@@ -120,3 +120,47 @@ describe("turnCommitText", () => {
     expect(text.skipFiles).toContain("the commits that arrived while this turn waited");
   });
 });
+
+describe("step numbers", () => {
+  it("name the secret scan step in every note, defaulting to the full review's step 5", () => {
+    expect(foreignCommitNote(["abc1234"], null)).toContain("reported (step 5).");
+    expect(foreignCommitNote(["abc1234"], null, 3)).toContain("reported (step 3).");
+    expect(parkedCommitNote(["abc1234"], null)).toContain("reported (step 5).");
+    expect(parkedCommitNote(["abc1234"], null, 3)).toContain("reported (step 3).");
+    expect(upstreamCommitNote(["abc1234"], [], "fedcba0")).toContain("reported (step 5).");
+    expect(upstreamCommitNote(["abc1234"], [], "fedcba0", 3)).toContain("reported (step 3).");
+  });
+
+  it("name the merge step in the scan, defaulting to the full review's step 8", () => {
+    const input = { scanSince: "aaa0000", hasForeign: true, hasUpstream: false, hasParked: false, hasOwn: true, merge: true };
+    expect(commitScan(input)).toContain("skip the merge in step 8,");
+    expect(commitScan({ ...input, mergeStep: 6 })).toContain("skip the merge in step 6,");
+  });
+
+  it("say what the prompt asks of this thread's own commits next to the remote base's", () => {
+    expect(upstreamCommitNote(["abc1234"], ["0f1e2d3"], "fedcba0")).toContain("review exactly that one");
+    expect(upstreamCommitNote(["abc1234"], ["0f1e2d3"], "fedcba0", 5, "check")).toContain("check exactly that one");
+  });
+
+  it("are all taken from the steps and the own-commit action a prompt passes to turnCommitText", () => {
+    const base = {
+      foreign: ["abc1234"],
+      upstream: ["def5678"],
+      parked: ["0a1b2c3"],
+      own: ["0f1e2d3"],
+      committedSince: "fedcba0",
+      scanSince: "aaa0000",
+      merge: true,
+    };
+    const full = turnCommitText(base);
+    expect(full.notes.join("\n")).toContain("(step 5)");
+    expect(full.notes.join("\n")).toContain("review exactly that one");
+    expect(full.scan).toContain("merge in step 8");
+    const shifted = turnCommitText({ ...base, steps: { secret: 3, merge: 6 }, ownAction: "check" });
+    expect(shifted.notes.join("\n")).toContain("(step 3)");
+    expect(shifted.notes.join("\n")).not.toContain("(step 5)");
+    expect(shifted.notes.join("\n")).toContain("check exactly that one");
+    expect(shifted.scan).toContain("merge in step 6");
+    expect(shifted.scan).not.toContain("step 8");
+  });
+});

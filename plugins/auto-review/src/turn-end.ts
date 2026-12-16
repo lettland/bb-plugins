@@ -1,11 +1,14 @@
 import type { FireReason } from "./config.js";
 import {
   recordFire,
+  type EffectiveConfig,
   type FireExtra,
   type GateThreadLike,
   type ReviewContext,
 } from "./context.js";
+import type { Decision } from "./decide.js";
 import { removeDeferral } from "./deferrals.js";
+import { isNoCommit, renderScope } from "./prompt.js";
 import { resetToIdlePatch, writeState, type ThreadState } from "./state.js";
 
 /**
@@ -27,6 +30,31 @@ export async function standDown(
     await removeDeferral(bb, thread.id);
   }
   await recordFire(ctx, thread.projectId, thread.id, "stood-down", reason, extra);
+}
+
+/**
+ * With code review off, a turn that cannot commit (the branch policy, or more
+ * files than a commit boundary holds) has nothing left to do, so no turn is
+ * sent. It asks `isNoCommit`, the prompt's own commit/no-commit split, so the
+ * file limit is read in one place. True when it stood the turn down.
+ */
+export async function standDownCodeReviewOff(
+  ctx: ReviewContext,
+  thread: GateThreadLike,
+  state: ThreadState,
+  config: EffectiveConfig,
+  { decision, base, scope }: { decision: Decision; base: string; scope: string[] },
+): Promise<boolean> {
+  if (config.codeReview || !isNoCommit(decision, renderScope(scope))) {
+    return false;
+  }
+  await standDown(ctx, thread, state, "code-review-off", {
+    commit: decision.commit,
+    merge: decision.merge,
+    base,
+    scopePaths: scope,
+  });
+  return true;
 }
 
 /**

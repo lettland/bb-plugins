@@ -81,6 +81,12 @@ describe("threadStateSchema", () => {
     expect(threadStateSchema.parse({ phase: "idle", lastIdle }).lastIdle).toEqual(lastIdle);
   });
 
+  it("round-trips the commit-only latch, and accepts only true", () => {
+    const state = { phase: "awaiting-review" as const, codeReviewOff: true as const };
+    expect(threadStateSchema.parse(state)).toEqual(state);
+    expect(threadStateSchema.safeParse({ phase: "idle", codeReviewOff: false }).success).toBe(false);
+  });
+
   it("round-trips the plan review's light-tier keys for both gates", () => {
     const state = { phase: "idle" as const, planReviewLight: true, presentPlanLight: false };
     expect(threadStateSchema.parse(state)).toEqual(state);
@@ -138,6 +144,7 @@ describe("resetToIdlePatch", () => {
       "handledTurnEndSeq",
       "reviewTurnEndSeq",
       "reviewSkillRequired",
+      "codeReviewOff",
     ]);
   });
 

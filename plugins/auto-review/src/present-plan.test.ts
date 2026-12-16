@@ -2221,3 +2221,40 @@ describe("a cancelled approval form reopens for the unchanged plan without a rev
     });
   });
 });
+
+describe.each([true, false])("PresentPlan with the code review setting %s", (codeReview) => {
+  // Plan review is separate from code review: the tool never reads the setting, so both values behave the same.
+  it("arms the first presentation and redoes an unverified second one", async () => {
+    await withHost(async (host, metadata, review) => {
+      review.globals.codeReview = codeReview;
+      const first = await host.harness.callAgentTool("PresentPlan", { planFilePath: PLAN }, CTX);
+      expect(typeof first).toBe("string");
+      expect(metadata.presentPlanArmedPath).toBe(PLAN);
+      expect(metadata.presentPlanArmedSeq).toBe(77);
+      expect(await host.harness.callAgentTool("PresentPlan", { planFilePath: PLAN }, CTX)).toBe(presentPlanRedoMessage("devkit"));
+    });
+  });
+
+  it("returns the reviewed text with the form off, and the form's approval with it on", async () => {
+    await withFormHost({ form: false }, async ({ review, call }) => {
+      review.globals.codeReview = codeReview;
+      expect(await call()).toBe(PRESENT_PLAN_REVIEWED_MESSAGE);
+    });
+    await withFormHost({ form: true }, async ({ review, settle }) => {
+      review.globals.codeReview = codeReview;
+      expect(await settle({ approved: true })).toBe(PRESENT_PLAN_FORM_APPROVED_MESSAGE);
+    });
+  });
+
+  it("auto-approves a reviewed plan and records the credit", async () => {
+    const reviewWork = { seq: 78, type: "item/completed", scope: { kind: "turn", turnId: "turn-1" }, data: { item: { type: "toolCall", tool: "Read" } } };
+    await withFormHost({ form: true }, async ({ host, review, call, rows, metadata, faults }) => {
+      review.globals.codeReview = codeReview;
+      await writeProjectConfig(host.bb, CTX.projectId, { autoApprovePlans: true });
+      rows.push(reviewWork);
+      faults.maxSeq = 90;
+      expect(await call()).toBe(PRESENT_PLAN_APPROVED_MESSAGE);
+      expect(metadata.presentPlanAutoApprovedSeq).toBe(90);
+    });
+  });
+});

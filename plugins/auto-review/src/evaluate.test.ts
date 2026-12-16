@@ -130,7 +130,7 @@ function fakeBb(seed: Record<string, unknown> = {}) {
       info: () => undefined,
     },
   } as unknown as BbPluginApi;
-  const ctx = { bb, settings: {}, threadOptOuts: new Set<string>(), globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto" } } as unknown as ReviewContext;
+  const ctx = { bb, settings: {}, threadOptOuts: new Set<string>(), globals: { enabled: true, mergeEligibleMainlines: ["master"], reviewMode: "auto", codeReview: true } } as unknown as ReviewContext;
   const thread = (environmentId: string | null) =>
     ({ id: "thr", projectId: "p", environmentId, providerId: "claude-code" }) as unknown as GateThreadLike;
   return { bb, ctx, warnings, kvWrites, metadata, thread };
@@ -294,6 +294,65 @@ describe("evaluate", () => {
     lookups.fetchWorkspace.mockResolvedValueOnce(workspace);
     await evaluate(ctx, thr);
     expect(lastIdle.refreshLastIdle).toHaveBeenCalledWith(ctx.bb, thr, {});
+  });
+});
+
+describe("evaluate with code review off", () => {
+  // `main` is no merge-eligible mainline here, and `dev` no feature branch: the policy allows no commit.
+  const onDev = {
+    ...workspace,
+    mergeBase: { ...workspace.mergeBase, mergeBaseBranch: "main" },
+    branch: { currentBranch: "dev", defaultBranch: "main" },
+    checkout: { ...workspace.checkout, branchName: "dev" },
+  };
+  const manyPaths = Array.from({ length: 401 }, (_, i) => `src/f${i}.ts`);
+  const overflowWorkspace = { ...workspace, workingTree: { files: manyPaths.map((path) => ({ path })) } };
+
+  async function run(
+    codeReview: boolean,
+    ws: typeof workspace,
+    paths: string[],
+  ): Promise<{ fire: unknown; dispatched: number }> {
+    dispatch.dispatchReview.mockClear();
+    const { ctx, kvWrites, thread } = fakeBb({ turnStart: { sinceSeq: 1 } });
+    ctx.globals.codeReview = codeReview;
+    lookups.fetchWorkspace.mockResolvedValueOnce(ws);
+    lookups.turnChangedPaths.mockResolvedValueOnce({ ...turn, paths });
+    await evaluate(ctx, thread("env"));
+    return {
+      fire: kvWrites.find(([key]) => key === "lastfire:p:thr")?.[1],
+      dispatched: dispatch.dispatchReview.mock.calls.length,
+    };
+  }
+
+  it("sends no turn when the branch policy forbids a commit, and says why", async () => {
+    const { fire, dispatched } = await run(false, onDev, ["src/a.ts"]);
+    expect(dispatched).toBe(0);
+    expect(fire).toMatchObject({
+      outcome: "stood-down",
+      reason: "code-review-off",
+      commit: false,
+      merge: false,
+      base: "main",
+      scopePaths: ["src/a.ts"],
+    });
+  });
+
+  it("sends no turn past the 400-file limit either, read by the prompt's own no-commit rule", async () => {
+    const { fire, dispatched } = await run(false, overflowWorkspace, manyPaths);
+    expect(dispatched).toBe(0);
+    expect(fire).toMatchObject({ outcome: "stood-down", reason: "code-review-off", commit: true, merge: true });
+  });
+
+  it("still reviews the same two turns with code review on", async () => {
+    expect((await run(true, onDev, ["src/a.ts"])).dispatched).toBe(1);
+    expect((await run(true, overflowWorkspace, manyPaths)).dispatched).toBe(1);
+  });
+
+  it("dispatches a turn that can commit, with the setting carried in the config", async () => {
+    const { dispatched } = await run(false, workspace, ["src/a.ts"]);
+    expect(dispatched).toBe(1);
+    expect(dispatch.dispatchReview.mock.calls.at(-1)?.[1]).toMatchObject({ config: { codeReview: false } });
   });
 });
 

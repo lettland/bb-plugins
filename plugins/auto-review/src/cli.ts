@@ -313,6 +313,7 @@ export function registerAutoReviewCli(ctx: ReviewContext): void {
           projectId,
           enabled: config.enabled,
           reviewMode: config.reviewMode,
+          codeReview: config.codeReview,
           mergeEligibleMainlines: config.mergeEligibleMainlines,
           autoApprovePlans: config.autoApprovePlans,
           planGate,
@@ -343,6 +344,7 @@ export function registerAutoReviewCli(ctx: ReviewContext): void {
           stdout:
             `enabled: ${config.enabled}\n` +
             `reviewMode: ${config.reviewMode}\n` +
+            `codeReview: ${config.codeReview}\n` +
             `mergeEligibleMainlines: ${config.mergeEligibleMainlines.join(", ")}\n` +
             `autoApprovePlans: ${config.autoApprovePlans}\n` +
             `planGate: ${planGate}\n` +
@@ -372,6 +374,7 @@ export function registerAutoReviewCli(ctx: ReviewContext): void {
           effective: {
             enabled: config.enabled,
             reviewMode: config.reviewMode,
+            codeReview: config.codeReview,
             mergeEligibleMainlines: config.mergeEligibleMainlines,
             autoApprovePlans: config.autoApprovePlans,
           },
@@ -385,6 +388,7 @@ export function registerAutoReviewCli(ctx: ReviewContext): void {
             `project: ${projectId ?? "(none)"}\n` +
             `enabled: ${config.enabled}\n` +
             `reviewMode: ${config.reviewMode}\n` +
+            `codeReview: ${config.codeReview}\n` +
             `mergeEligibleMainlines: ${config.mergeEligibleMainlines.join(", ")}\n` +
             `autoApprovePlans: ${config.autoApprovePlans}\n`,
         };
