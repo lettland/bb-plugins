@@ -157,12 +157,6 @@ export default async function plugin(bb: BbPluginApi): Promise<void> {
   }
   const toolNames = toolSpecs.map((spec) => spec.name);
 
-  bb.agents.contributeInstructions(
-    () =>
-      "devkit is available: call devkit_find_skills for domain/language/tooling guidance before " +
-      "answering from memory, then devkit_load_skill to read the chosen skill.",
-  );
-
   // Tier-C: keep all tools active; surface Tier-A always, plus the curated essentials for
   // non-side-chat threads.
   bb.agents.configure((context) => ({ tools: toolNames, skills: selectSkills(context) }));

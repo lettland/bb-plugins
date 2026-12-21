@@ -260,7 +260,7 @@ type CliRegistration = {
 };
 
 function fakeBb(send: (req: unknown) => Promise<unknown> = async () => undefined) {
-  const tools: { name: string; execute: (args: Record<string, unknown>) => Promise<unknown> }[] = [];
+  const tools: { name: string; instructions: string; execute: (args: Record<string, unknown>) => Promise<unknown> }[] = [];
   const instructions: (() => string)[] = [];
   const configurers: ((ctx: unknown) => { tools: string[]; skills: string[] })[] = [];
   const clis: CliRegistration[] = [];
@@ -311,11 +311,13 @@ describe("plugin entrypoint", () => {
     }
   });
 
-  it("contributes the always-on instruction", async () => {
+  it("guides skill use through the tool instructions, with no extra thread text", async () => {
     const f = fakeBb();
     await plugin(f.bb);
-    expect(f.instructions).toHaveLength(1);
-    expect(f.instructions[0]!()).toContain("devkit_find_skills");
+    expect(f.instructions).toHaveLength(0);
+    const guidance = Object.fromEntries(f.tools.map((t) => [t.name, t.instructions]));
+    expect(guidance.devkit_find_skills).toContain("devkit_load_skill");
+    expect(guidance.devkit_load_skill).toContain("devkit_find_skills");
   });
 
   it("configure exposes every registered tool and selects skills by thread origin", async () => {
